@@ -20,6 +20,10 @@ author = "agent"
 task = "workflow.run"
 args = "Web app (dev)"
 
+[[workflows.workflow.tasks]]
+task = "workflow.run"
+args = "Prepare for publishing"
+
 [[workflows.workflow]]
 name = "Web app (dev)"
 
@@ -42,6 +46,32 @@ args = "LD_LIBRARY_PATH=\"$(dirname \"$(gcc -print-file-name=libatomic.so.1)\")$
 [workflows.workflow.metadata]
 outputType = "vnc"
 
+[[workflows.workflow]]
+name = "Prepare for publishing"
+author = "agent"
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "cd web && npm run prepare:publish"
+
+[workflows.workflow.metadata]
+outputType = "console"
+
 [[ports]]
 localPort = 5000
 externalPort = 80
+
+[[ports]]
+localPort = 5173
+externalPort = 3000
+exposeLocalhost = true
+
+[postMerge]
+path = "web/scripts/post-merge.sh"
+timeoutMs = 180000
+
+[deployment]
+deploymentTarget = "vm"
+run = ["sh", "-c", "cd web && NODE_ENV=production npm start"]
+build = ["sh", "-c", "cd web && npm ci --no-audit --no-fund && npm run build"]
+ignorePorts = false

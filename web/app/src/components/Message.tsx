@@ -3,7 +3,13 @@
 // the display rules, text is always a text node, and a link exists only for an address that
 // starts with http, https or mailto. Nothing named by a transcript is ever fetched.
 
-import { isAttachmentSegment, isTextSegment, messageSegments, type VaultMessage } from "@sessionvault/core";
+import {
+  isTextSegment,
+  messageRecordMarkdown,
+  messageSegments,
+  recordSegmentMarkdown,
+  type VaultMessage,
+} from "@sessionvault/core";
 import { type InlineNode, parseInline, type RenderBlock, renderBlocks } from "@sessionvault/core/display";
 import { memo, type ReactNode, useMemo } from "react";
 import { isUserRole, roleName } from "../format.ts";
@@ -129,11 +135,15 @@ export const MessageBubble = memo(function MessageBubble({
 }) {
   const segments = useMemo(() => messageSegments(message), [message]);
   return (
-    <article className={isUserRole(message.role) ? "bubble bubble--user" : "bubble"}>
+    <article
+      id={`message-${message.id}`}
+      tabIndex={-1}
+      className={isUserRole(message.role) ? "bubble bubble--user" : "bubble"}
+    >
       <header className="bubble__header">
         <span className="bubble__role">{roleName(message.role)}</span>
         <CopyButton
-          getText={() => message.text}
+          getText={() => messageRecordMarkdown(message)}
           label="Copy"
           copiedLabel="Copied"
           accessibleName="Copy message"
@@ -142,17 +152,48 @@ export const MessageBubble = memo(function MessageBubble({
           onFailed={onCopyFailed}
         />
       </header>
+      {segments.some((segment) => segment.type === "source_record") ? (
+        <p>
+          <small>Copy includes source metadata.</small>
+        </p>
+      ) : null}
       {segments.map((segment, index) => {
         const key = `${index}`;
         if (isTextSegment(segment)) {
           return <TextBlocks key={key} text={segment.text} onCopyFailed={onCopyFailed} />;
         }
-        return (
-          <p key={key} className="bubble__unsupported">
-            {isAttachmentSegment(segment)
-              ? "Attachment (not shown in this version)"
-              : `Unsupported content (${segment.type})`}
-          </p>
+        if (segment.type === "code" && typeof segment.text === "string") {
+          const metadata = Object.fromEntries(Object.entries(segment).filter(([name]) => name !== "text"));
+          return (
+            <div key={key}>
+              <CodeBlock
+                block={{
+                  type: "code",
+                  code: segment.text,
+                  language: typeof segment.language === "string" ? segment.language : null,
+                }}
+                onCopyFailed={onCopyFailed}
+              />
+              <details>
+                <summary>Code metadata</summary>
+                <CodeBlock
+                  block={{ type: "code", code: JSON.stringify(metadata, null, 2), language: "json" }}
+                  onCopyFailed={onCopyFailed}
+                />
+              </details>
+            </div>
+          );
+        }
+        const record = (
+          <TextBlocks key={key} text={recordSegmentMarkdown(segment)} onCopyFailed={onCopyFailed} />
+        );
+        return segment.type === "source_record" ? (
+          <details key={key}>
+            <summary>Source record</summary>
+            {record}
+          </details>
+        ) : (
+          <div key={key}>{record}</div>
         );
       })}
     </article>

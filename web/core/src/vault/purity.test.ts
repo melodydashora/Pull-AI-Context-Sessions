@@ -151,6 +151,7 @@ describe("the non-test sources of the vault functions and the index of the packa
       "open-file.ts",
       "order.ts",
       "projects.ts",
+      "record-format.ts",
       "search.ts",
       "tags.ts",
       "timeline.ts",
@@ -282,7 +283,7 @@ describe("the non-test sources of the vault functions and the index of the packa
       encoding: "utf8",
     });
     expect(JSON.parse(output)).toEqual({
-      exports: 30,
+      exports: 32,
       firstLine: "# Context pack: t",
       route: "transcript",
       tags: ["a", "b"],

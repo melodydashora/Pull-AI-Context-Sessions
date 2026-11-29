@@ -48,7 +48,16 @@ function copyThroughSelection(text: string): boolean {
 
 /** Save text as a file through the browser's download. The name must already be safe for a file system. */
 export function downloadText(fileName: string, text: string, mediaType: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: mediaType }));
+  downloadBlob(fileName, new Blob([text], { type: mediaType }));
+}
+
+/** Recover an input even when browser storage is full or unavailable. */
+export function downloadBytes(fileName: string, bytes: Uint8Array): void {
+  downloadBlob(fileName, new Blob([new Uint8Array(bytes)], { type: "application/octet-stream" }));
+}
+
+function downloadBlob(fileName: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;

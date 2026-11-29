@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -81,8 +82,24 @@ function freePort(): Promise<number> {
 }
 
 describe("the production entry", () => {
+  const entry = fileURLToPath(new URL("./main.ts", import.meta.url));
+
+  it("exits before listening when secure vault configuration is missing", () => {
+    const child = spawnSync(process.execPath, [entry], {
+      env: { PATH: process.env.PATH ?? "", HOST: "127.0.0.1" },
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    expect(child.error).toBeUndefined();
+    expect(child.status).toBe(1);
+    expect(child.stderr).toContain("secure_configuration_required");
+    expect(child.stdout).not.toContain("is listening on port");
+  });
+
   it("starts on PORT without loading Vite, and logs the port", async () => {
     const port = await freePort();
+    // These routes need no database. Isolate any background PostgreSQL connection attempts.
+    const socketDir = await mkdtemp(join(tmpdir(), "vault-start-"));
     // The child stops with an error if anything asks for the package "vite".
     const guard =
       'import { registerHooks } from "node:module";' +
@@ -92,11 +109,7 @@ describe("the production entry", () => {
       "} });";
     const child = spawn(
       process.execPath,
-      [
-        "--import",
-        `data:text/javascript,${encodeURIComponent(guard)}`,
-        fileURLToPath(new URL("./main.ts", import.meta.url)),
-      ],
+      ["--import", `data:text/javascript,${encodeURIComponent(guard)}`, entry],
       {
         // Only what the server reads. Nothing else of this machine's environment reaches the child.
         // The two settings of the development preview pane are present on purpose: the
@@ -108,6 +121,10 @@ describe("the production entry", () => {
           BUILD_ID: "entrytest",
           SESSIONVAULT_PREVIEW_PANE: "1",
           REPLIT_DEV_DOMAIN: "workspace-dev.example",
+          DATABASE_URL: `postgresql://smoketest@localhost/smoketest?host=${encodeURIComponent(socketDir)}`,
+          VAULT_ORIGIN: "https://vault.example",
+          SESSION_SECRET: randomBytes(32).toString("hex"),
+          VAULT_DATA_KEY_V1: randomBytes(32).toString("hex"),
         },
         stdio: ["ignore", "pipe", "pipe"],
       },
@@ -148,6 +165,7 @@ describe("the production entry", () => {
     } finally {
       child.kill("SIGTERM");
       await exited;
+      await rm(socketDir, { recursive: true, force: true });
     }
     expect(output).not.toContain("vite was loaded");
     expect(child.exitCode).toBe(0);

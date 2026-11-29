@@ -1,26 +1,19 @@
-// The app as it stands before accounts exist: a vault that lives in this browser tab only.
-// A conversation gets in through Import (a file, or pasted text), is shown with the display
-// rules of docs/design.md 4.7, and its context gets out as a context pack. Nothing is sent
-// anywhere and nothing is saved: reloading the page empties the vault. Sign-in and the saved
-// vault come with phase 2 of docs/../HANDOFF.md; these screens stay.
+// Browser-owned vault with transactional local saves and portable interchange backups.
 
-import { APP_NAME, emptyVault, formatBuildLabel, listSessions, type Vault } from "@sessionvault/core";
-import { Info, MessagesSquare, TriangleAlert } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { APP_NAME, formatBuildLabel, listSessions } from "@sessionvault/core";
+import { MessagesSquare, TriangleAlert } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BUILD } from "./build.ts";
+import { ContinuityTable } from "./components/ContinuityTable.tsx";
 import { EmptyState } from "./components/controls.tsx";
 import { type ImportActions, ImportPanel } from "./components/ImportPanel.tsx";
 import { SessionDetail } from "./components/SessionDetail.tsx";
 import { SessionList } from "./components/SessionList.tsx";
-import { type ImportClock, importOneFile, importPastedText } from "./importing.ts";
-import { useNavigation } from "./route.ts";
+import { VaultStorage } from "./components/VaultStorage.tsx";
+import { useLocalVault } from "./local-vault.ts";
+import { appHref, useNavigation } from "./route.ts";
 
 const COPY_REFUSED = "Couldn't copy. Your browser blocked clipboard access.";
-
-const CLOCK: ImportClock = {
-  now: () => new Date(),
-  newId: () => crypto.randomUUID(),
-};
 
 /** The current time, refreshed so that "3 minutes ago" stays true (design.md 4.6.3). */
 function useNow(everyMs: number): Date {
@@ -38,37 +31,30 @@ function carriesFiles(event: DragEvent): boolean {
 }
 
 export function App({ initialPath }: { initialPath?: string }) {
+  const storage = useLocalVault();
+  return <VaultApp storage={storage} {...(initialPath === undefined ? {} : { initialPath })} />;
+}
+
+export function VaultApp({
+  initialPath,
+  storage,
+  notice,
+}: {
+  initialPath?: string;
+  storage: ReturnType<typeof useLocalVault>;
+  notice?: ReactNode;
+}) {
   const navigation = useNavigation(initialPath);
-  const { location, openSession, showList, openImport, closeImport } = navigation;
+  const { location, openSession, openContinuity, showList, openImport, closeImport } = navigation;
 
-  // The vault is a value. The ref holds the newest one, so that an import can read it and say
-  // what it created in the same step.
-  const [vault, setVault] = useState<Vault>(emptyVault);
-  const newest = useRef(vault);
-  const commit = useCallback((next: Vault): void => {
-    newest.current = next;
-    setVault(next);
-  }, []);
-
+  const { vault, importFile, importPaste } = storage;
   const actions = useMemo<ImportActions>(
     () => ({
-      importFile: (file) => {
-        const done = importOneFile(newest.current, file.bytes, file.name, CLOCK);
-        commit(done.vault);
-        return done.report;
-      },
-      importFileAsNote: (file) => {
-        const done = importOneFile(newest.current, file.bytes, file.name, CLOCK, true);
-        commit(done.vault);
-        return done.report;
-      },
-      importPaste: (text, choices) => {
-        const done = importPastedText(newest.current, text, choices, CLOCK);
-        commit(done.vault);
-        return done.report;
-      },
+      importFile,
+      importFileAsNote: (file) => importFile(file, true),
+      importPaste,
     }),
-    [commit],
+    [importFile, importPaste],
   );
 
   const [query, setQuery] = useState("");
@@ -106,7 +92,7 @@ export function App({ initialPath }: { initialPath?: string }) {
   useLayoutEffect(() => {
     const before = left.current;
     left.current = selectedId;
-    shownScreen.current = selectedId === null ? "list" : "detail";
+    shownScreen.current = location.screen.name;
     if (before === selectedId) return;
     const oneScreen = shell.current !== null && window.getComputedStyle(shell.current).display === "block";
     if (selectedId !== null) {
@@ -123,10 +109,10 @@ export function App({ initialPath }: { initialPath?: string }) {
     }
     if (before === null) return;
     const row = [...document.querySelectorAll<HTMLElement>("a.row")].find(
-      (link) => link.getAttribute("href") === `/sessions/${before}`,
+      (link) => link.getAttribute("href") === appHref(`/sessions/${before}`),
     );
     (row ?? document.querySelector<HTMLElement>(".list-header__title"))?.focus();
-  }, [selectedId]);
+  }, [selectedId, location.screen.name]);
 
   // A short message that floats over the page and goes away by itself.
   const [toast, setToast] = useState<string | null>(null);
@@ -172,6 +158,10 @@ export function App({ initialPath }: { initialPath?: string }) {
       setDragging(false);
       const files = Array.from(event.dataTransfer?.files ?? []);
       if (files.length === 0) return;
+      if (storage.saving) {
+        setToast("Wait for the current import to finish, then drop these files again.");
+        return;
+      }
       setDropped(files);
       openImport();
     };
@@ -185,7 +175,7 @@ export function App({ initialPath }: { initialPath?: string }) {
       window.removeEventListener("dragleave", leave);
       window.removeEventListener("drop", drop);
     };
-  }, [openImport]);
+  }, [openImport, storage.saving]);
   const droppedTaken = useCallback((): void => setDropped(null), []);
   // An open modal dialog is drawn above everything else in the page, so while Import is open the
   // hint is drawn inside the dialog.
@@ -207,15 +197,8 @@ export function App({ initialPath }: { initialPath?: string }) {
         now={now}
         onOpen={openSession}
         onImport={openImport}
-        notice={
-          <p className="notice">
-            <Info size={16} aria-hidden="true" />
-            <span>
-              Preview version: sessions stay in this browser tab only and are gone when the page is reloaded.
-              Nothing is sent anywhere.
-            </span>
-          </p>
-        }
+        onContinuity={openContinuity}
+        notice={notice ?? <VaultStorage storage={storage} />}
         footer={
           <p className="build">
             <span className="visually-hidden">{APP_NAME}: </span>
@@ -224,13 +207,33 @@ export function App({ initialPath }: { initialPath?: string }) {
         }
       />
       <main ref={detailPane} className="detail-pane">
-        {selected !== undefined ? (
-          <SessionDetail key={selected.id} session={selected} onBack={showList} onCopyFailed={copyFailed} />
+        {location.screen.name === "continuity" && !storage.loading ? (
+          <ContinuityTable
+            sessions={vault.sessions}
+            saving={storage.saving}
+            onSave={storage.saveHandoff}
+            onOpen={openSession}
+            onBack={showList}
+            onImport={openImport}
+          />
+        ) : selected !== undefined ? (
+          <SessionDetail
+            key={selected.id}
+            session={selected}
+            fromContinuity={navigation.fromContinuity}
+            sourceMessageId={location.screen.name === "detail" ? (location.screen.messageId ?? null) : null}
+            onBack={showList}
+            onCopyFailed={copyFailed}
+          />
+        ) : storage.loading ? (
+          <p className="notice" role="status">
+            Opening your saved vault…
+          </p>
         ) : selectedId !== null ? (
           <EmptyState
             icon={TriangleAlert}
             title="Session Not Found"
-            description="Until accounts exist, the vault is kept in this tab only: it starts empty after a reload."
+            description="This session is absent from the current vault. Check the selected storage mode or restore a backup through Import."
             action={
               <button type="button" className="button" onClick={showList}>
                 All Sessions
@@ -253,6 +256,16 @@ export function App({ initialPath }: { initialPath?: string }) {
         dropped={dropped}
         onDroppedTaken={droppedTaken}
         overlay={location.importOpen ? dropHint : null}
+        recovery={
+          storage.unsaved === null ? null : (
+            <section role="alert">
+              <p>{storage.error}</p>
+              <button type="button" className="button" onClick={storage.downloadUnsaved}>
+                Download unsaved input
+              </button>
+            </section>
+          )
+        }
       />
       {location.importOpen ? null : dropHint}
       <div className="toast-region" role="status" aria-live="polite">

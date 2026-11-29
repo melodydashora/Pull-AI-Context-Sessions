@@ -35,6 +35,7 @@ export type FileReport =
       readonly file: string;
       readonly counts: DocumentImportCounts;
       readonly flags: readonly ImportFlag[];
+      readonly notices?: readonly string[];
     }
   | {
       readonly kind: "rejected";
@@ -61,7 +62,30 @@ export function importOneFile(
   clock: ImportClock,
   asPlainText = false,
 ): FileImport {
-  const opened = openFile(bytes, file, asPlainText ? { asPlainText: true } : {});
+  try {
+    return importCheckedFile(vault, bytes, file, clock, asPlainText);
+  } catch {
+    // Imports build a new vault value. An unexpected parser/validation failure never commits
+    // a partial value or leaves the UI waiting; do not echo private file content in the error.
+    return {
+      vault,
+      report: {
+        kind: "refused",
+        file,
+        message: "The file could not be imported. The original file was not changed.",
+      },
+    };
+  }
+}
+
+function importCheckedFile(
+  vault: Vault,
+  bytes: Uint8Array,
+  file: string,
+  clock: ImportClock,
+  asPlainText: boolean,
+): FileImport {
+  const opened = openFile(bytes, file, asPlainText ? { asPlainText: true } : { preserveRecords: true });
   if (opened.route === "interchange") {
     const merged = importDocument(vault, opened.json, { now: clock.now(), newId: clock.newId });
     if (!merged.ok) {
@@ -73,7 +97,20 @@ export function importOneFile(
     }
     return {
       vault: merged.vault,
-      report: { kind: "vault", file, counts: merged.report.counts, flags: opened.flags },
+      report: {
+        kind: "vault",
+        file,
+        counts: merged.report.counts,
+        flags: opened.flags,
+        ...(merged.report.warnings.total + merged.report.repairs.total > 0
+          ? {
+              notices: [
+                ...merged.report.repairs.items.map((notice) => notice.message),
+                ...merged.report.warnings.items.map((notice) => notice.message),
+              ],
+            }
+          : {}),
+      },
     };
   }
   const result = opened.result;

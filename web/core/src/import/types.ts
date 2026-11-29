@@ -8,8 +8,14 @@ export type Role = "user" | "assistant" | "system" | "unknown";
 
 export interface ParsedMessage {
   readonly role: Role;
-  /** Never empty (W12). Full-trimmed, LF line endings only (W1). */
+  /** Legacy imports: W12/W1 text. Record imports may instead carry structured content. */
   readonly text: string;
+  /** Opt-in record imports only; takes precedence over text when stored. */
+  readonly segments?: readonly {
+    readonly type: string;
+    // Nested source data is JSON-escaped inside original_json; importer records are flat strings.
+    readonly [property: string]: string;
+  }[];
 }
 
 /** What a parser returns for one conversation; data-model.md 8.6 turns it into rows. */
@@ -100,6 +106,8 @@ export type CaptureImportResult = ImportedResult | RejectedResult;
 export type ImportResult = ImportedResult | RejectedResult | LinkResult | InterchangeResult;
 
 export interface FileOptions {
+  /** Preserve ChatGPT mapping records and enable native Claude Code JSONL record import. */
+  readonly preserveRecords?: boolean;
   /**
    * W3 "keep as a plain-text note": skip the JSON rules and send the text of a `.json` file to
    * the text parsers on purpose. Offered by the user interface after `unrecognised_json`.

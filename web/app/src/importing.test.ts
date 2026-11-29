@@ -34,7 +34,9 @@ it("imports a transcript file as sessions and leaves the vault it was given unch
   const before = emptyVault();
   const done = importOneFile(before, fixture("07-chatgpt-export.input.json"), "conversations.json", clock());
   expect(done.report.kind).toBe("sessions");
-  expect(done.vault.sessions).toHaveLength(2);
+  // Records mode also retains the third conversation's supplied structural record.
+  expect(done.vault.sessions).toHaveLength(3);
+  expect(done.vault.sessions.some((s) => s.title === "Empty conversation")).toBe(true);
   expect(before.sessions).toHaveLength(0);
   if (done.report.kind !== "sessions") throw new Error("not sessions");
   expect(done.report.sessions.map((session) => session.id)).toEqual(

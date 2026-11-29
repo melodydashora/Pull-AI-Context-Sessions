@@ -25,6 +25,7 @@ import {
   useState,
 } from "react";
 import { fullDateTime, providerId, relativeTime, shownTitle, turnsLabel } from "../format.ts";
+import { appHref } from "../route.ts";
 import {
   CHUNK_ROWS,
   type ChunkRange,
@@ -65,7 +66,7 @@ function SessionRow({
     <div className="rows__item" role="listitem" aria-setsize={total} aria-posinset={position}>
       <a
         className="row"
-        href={`/sessions/${session.id}`}
+        href={appHref(`/sessions/${session.id}`)}
         aria-current={selected ? "page" : undefined}
         onClick={(event) => {
           if (!isPlainClick(event)) return;
@@ -324,6 +325,7 @@ export function SessionList({
   now,
   onOpen,
   onImport,
+  onContinuity,
   notice,
   footer,
 }: {
@@ -339,6 +341,7 @@ export function SessionList({
   now: Date;
   onOpen: (id: string) => void;
   onImport: () => void;
+  onContinuity?: () => void;
   notice?: ReactNode;
   footer?: ReactNode;
 }) {
@@ -352,6 +355,19 @@ export function SessionList({
           </h1>
           <IconButton label="Import" icon={Import} onClick={onImport} />
         </div>
+        {onContinuity && (
+          <a
+            className="list-header__continuity"
+            href={appHref("/continuity")}
+            onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              onContinuity();
+            }}
+          >
+            Continuity Table
+          </a>
+        )}
         <label className="search">
           <Search size={16} aria-hidden="true" className="search__icon" />
           <span className="visually-hidden">Search</span>

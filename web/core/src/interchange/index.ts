@@ -13,6 +13,7 @@
 export { decodeBase64, encodeBase64 } from "./base64.ts";
 export { type BundleEntry, classifyBundleEntry, type DocumentParts, splitDocument } from "./bundle.ts";
 export { checkVault, type VaultCheck } from "./check.ts";
+export { type Handoff, isHandoff, sessionHandoffs } from "./continuity.ts";
 export {
   type DocumentExportContext,
   type DocumentExportOptions,

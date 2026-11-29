@@ -27,6 +27,11 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(packageJson.version ?? "0.0.0"),
     __BUILD_ID__: JSON.stringify(buildId()),
+    __TERMS_TEXT__: JSON.stringify(
+      readFileSync(new URL("../docs/terms-of-use.md", import.meta.url), "utf8").split(
+        "## Terms of use\n",
+      )[1] ?? "",
+    ),
   },
   server: {
     // The development server is not started from this file. `npm run dev` starts the Node

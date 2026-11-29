@@ -1,6 +1,7 @@
 // Entry point for a picked or dropped file (docs/import-rules.md W2, W3; C2).
 
 import { isJsonObject, parseChatGPTExport } from "./chatgpt-export.ts";
+import { parseClaudeCodeJsonl } from "./claude-code.ts";
 import { decodeBytes } from "./decode.ts";
 import { splitFileName } from "./file-name.ts";
 import { parseText } from "./parse-text.ts";
@@ -44,6 +45,14 @@ export function importFile(bytes: Uint8Array, filename: string, options: FileOpt
   if (isBlank(text)) return rejected("empty_input", flags);
 
   const { stem, extension } = splitFileName(typeof filename === "string" ? filename : "");
+  if (
+    extension.toLowerCase() === "jsonl" &&
+    options?.preserveRecords === true &&
+    options?.asPlainText !== true
+  ) {
+    const sessions = parseClaudeCodeJsonl(decoded.text.replace(/^\uFEFF/, ""), stem);
+    return sessions === null ? rejected("unrecognised_json", flags) : imported(sessions, flags);
+  }
   if (extension.toLowerCase() === "json" && options?.asPlainText !== true) {
     let json: unknown;
     try {
@@ -55,7 +64,7 @@ export function importFile(bytes: Uint8Array, filename: string, options: FileOpt
     if (isInterchange(json)) {
       return { outcome: "interchange", reason: null, json, flags, sessions: [], droppedTurns: [] };
     }
-    const sessions = parseChatGPTExport(json, text);
+    const sessions = parseChatGPTExport(json, text, { preserveRecords: options?.preserveRecords === true });
     if (sessions === null) return rejected("unrecognised_json", flags);
     if (sessions.length === 0) return rejected("no_messages", flags);
     return imported(sessions, flags);

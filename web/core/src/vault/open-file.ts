@@ -12,6 +12,8 @@ import {
 import { type Limits, type ReadOptions, type ReadResult, readDocument } from "../interchange/index.ts";
 
 export interface OpenFileOptions {
+  /** Preserve supplied structured records in ChatGPT mapping exports; legacy parsing by default. */
+  readonly preserveRecords?: boolean;
   /**
    * import-rules.md W3, "keep as a plain-text note": send the text of a `.json` file to the text
    * parsers on purpose. Such a file is then never read as an interchange file.
@@ -64,7 +66,10 @@ export type OpenedFile = OpenedTranscript | OpenedInterchange;
  * Nothing is saved and nothing is thrown, whatever the bytes hold.
  */
 export function openFile(bytes: Uint8Array, filename: string, options?: OpenFileOptions): OpenedFile {
-  const imported = importFile(bytes, filename, options?.asPlainText === true ? { asPlainText: true } : {});
+  const imported = importFile(bytes, filename, {
+    asPlainText: options?.asPlainText === true,
+    preserveRecords: options?.preserveRecords === true,
+  });
   if (imported.outcome !== "interchange") return { route: "transcript", result: imported };
   const destinationProjectIds = options?.destinationProjectIds;
   const limits = options?.limits;

@@ -4,6 +4,7 @@
 
 import { fileURLToPath } from "node:url";
 import { createApp } from "./app.ts";
+import { configuredSecure } from "./secure.ts";
 import {
   buildOptions,
   closeOnSignal,
@@ -24,7 +25,8 @@ const { version, build } = buildOptions(process.env);
 // Only the browser app's build output is served, never the workspace folder.
 const staticDir = fileURLToPath(new URL("../../app/dist", import.meta.url));
 
-const server = createApp({ staticDir, version, build });
+const secure = configuredSecure(process.env, false);
+const server = createApp({ staticDir, version, build, secure });
 const port = await listen(server, listenTarget(process.env));
 console.log(startupLine({ version, build }, port, false));
 

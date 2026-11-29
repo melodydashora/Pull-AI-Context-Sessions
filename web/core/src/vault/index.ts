@@ -64,6 +64,7 @@ export {
   projectNameKey,
   sortProjects,
 } from "./projects.ts";
+export { messageRecordMarkdown, recordSegmentMarkdown } from "./record-format.ts";
 export {
   buildSearchText,
   matchesSearch,

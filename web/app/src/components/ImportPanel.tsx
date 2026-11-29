@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { browserOnly } from "../browser-mode.ts";
 import {
   fileRejectedMessage,
   fileRejectedShort,
@@ -31,6 +32,7 @@ import {
 } from "../format.ts";
 import { type FileReport, type PasteChoices, type PasteReport, reviewPreview } from "../importing.ts";
 import { IconButton, type Status, StatusNotice } from "./controls.tsx";
+import { LinkCapture } from "./LinkCapture.tsx";
 
 export interface PickedFile {
   readonly name: string;
@@ -39,15 +41,16 @@ export interface PickedFile {
 
 export interface ImportActions {
   /** Import one file as one batch and say what came of it. */
-  importFile(file: PickedFile): FileReport;
+  importFile(file: PickedFile): FileReport | Promise<FileReport>;
   /** "Keep as a Note": import the text of a `.json` file that is no known export, as it is. */
-  importFileAsNote(file: PickedFile): FileReport;
-  importPaste(text: string, choices: PasteChoices): PasteReport;
+  importFileAsNote(file: PickedFile): FileReport | Promise<FileReport>;
+  importPaste(text: string, choices: PasteChoices): PasteReport | Promise<PasteReport>;
 }
 
 /** Larger files are refused in this version: they would be parsed on the page's own thread. */
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
-const ACCEPT = ".md,.markdown,.txt,.json,text/plain,text/markdown,application/json";
+const ACCEPT =
+  ".md,.markdown,.txt,.json,.jsonl,text/plain,text/markdown,application/json,application/x-ndjson";
 
 /** How many sessions a file added to the vault: its transcripts, or what a vault file added. */
 function sessionsOf(report: FileReport): number {
@@ -69,7 +72,12 @@ function fileLine(report: FileReport): string {
 }
 
 function notesOf(report: FileReport): string[] {
-  return report.kind === "refused" ? [] : report.flags.map((flag) => flagMessage(report.file, flag));
+  return report.kind === "refused"
+    ? []
+    : [
+        ...report.flags.map((flag) => flagMessage(report.file, flag)),
+        ...(report.kind === "vault" ? (report.notices ?? []) : []),
+      ];
 }
 
 /** The one session an import created, when it created exactly one. */
@@ -87,6 +95,7 @@ export function ImportPanel({
   dropped,
   onDroppedTaken,
   overlay,
+  recovery,
 }: {
   open: boolean;
   onRequestClose: () => void;
@@ -98,6 +107,7 @@ export function ImportPanel({
   onDroppedTaken: () => void;
   /** Drawn over the open dialog: the hint while files are dragged over the window. */
   overlay?: ReactNode;
+  recovery?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -151,7 +161,11 @@ export function ImportPanel({
               ...(action === undefined ? {} : { action }),
             };
           case "vault":
-            return { kind: "success", text: vaultFileMessage(only.file, only.counts), ...details };
+            return {
+              kind: notes.length > 0 ? "warning" : "success",
+              text: vaultFileMessage(only.file, only.counts),
+              ...details,
+            };
           case "rejected": {
             const kept = unknownJson.current;
             return {
@@ -162,9 +176,19 @@ export function ImportPanel({
                 ? {
                     action: {
                       label: "Keep as a Note",
-                      run: () => {
-                        unknownJson.current = null;
-                        setStatus(statusForFiles([actions.importFileAsNote(kept)]));
+                      run: async () => {
+                        setBusy(true);
+                        try {
+                          setStatus(statusForFiles([await actions.importFileAsNote(kept)]));
+                          unknownJson.current = null;
+                        } catch {
+                          setStatus({
+                            kind: "error",
+                            text: "The note could not be saved. Retry from Vault storage.",
+                          });
+                        } finally {
+                          setBusy(false);
+                        }
                       },
                     },
                   }
@@ -225,7 +249,19 @@ export function ImportPanel({
           continue;
         }
         const picked: PickedFile = { name: file.name, bytes };
-        const report = actions.importFile(picked);
+        let report: FileReport;
+        try {
+          report = await actions.importFile(picked);
+        } catch {
+          setBusy(false);
+          setStatus({
+            kind: "error",
+            text: "Saving failed. The current file and remaining files have not been imported.",
+            details: reports.map(fileLine),
+            action: { label: "Retry remaining files", run: () => void runFiles(files.slice(index - 1)) },
+          });
+          return;
+        }
         if (report.kind === "rejected" && report.reason === "unrecognised_json" && files.length === 1) {
           unknownJson.current = picked;
         }
@@ -274,8 +310,21 @@ export function ImportPanel({
     }, refuse);
   };
 
-  const runPaste = (text: string, allowWall: boolean): void => {
-    const report = actions.importPaste(text, { provider, sourceUrl, allowWall });
+  const runPaste = async (text: string, allowWall: boolean): Promise<void> => {
+    setBusy(true);
+    let report: PasteReport;
+    try {
+      report = await actions.importPaste(text, { provider, sourceUrl, allowWall });
+    } catch {
+      setStatus({
+        kind: "error",
+        text: "The pasted session could not be saved. Its text is still available here.",
+        action: { label: "Retry save", run: () => void runPaste(text, allowWall) },
+      });
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (report.kind === "sessions") {
       clearPaste();
       const only = report.sessions.length === 1 ? report.sessions[0] : undefined;
@@ -288,7 +337,12 @@ export function ImportPanel({
     } else if (report.kind === "link") {
       clearPaste();
       setLink(report.link);
-      setStatus({ kind: "info", text: "That's a link — it's now in the From Link field." });
+      setStatus({
+        kind: "info",
+        text: browserOnly
+          ? "Source link added. Paste the transcript below."
+          : "That's a link — it's now in the From Link field.",
+      });
       linkField.current?.focus();
     } else if (report.reason === "sign_in_suspected") {
       setStatus(null);
@@ -316,7 +370,7 @@ export function ImportPanel({
         <section className="import-section" aria-labelledby="import-link">
           <h3 id="import-link" className="import-section__title">
             <Compass size={16} aria-hidden="true" />
-            From Link
+            {browserOnly ? "Source link (optional)" : "From Link"}
           </h3>
           <input
             ref={linkField}
@@ -328,6 +382,7 @@ export function ImportPanel({
             spellCheck={false}
             placeholder="https://claude.ai/share/…"
             aria-label="Link"
+            disabled={busy}
             value={link}
             onChange={(event) => setLink(event.target.value)}
           />
@@ -345,9 +400,17 @@ export function ImportPanel({
               </a>
             </p>
           ) : null}
-          <p className="help">
-            Or open the link, copy the whole conversation and paste it below. The link is saved with it.
-          </p>
+          {browserOnly ? (
+            <p className="help">Add the original conversation link to a transcript you paste below.</p>
+          ) : (
+            <>
+              <LinkCapture url={sourceUrl} importFile={actions.importFile} onOpenSession={onOpenSession} />
+              <p className="help">
+                Links that require sign-in need a capture from your own signed-in browser. You can also paste
+                or import its transcript below.
+              </p>
+            </>
+          )}
         </section>
 
         <section className="import-section" aria-labelledby="import-files">
@@ -359,6 +422,7 @@ export function ImportPanel({
             ref={fileInput}
             className="visually-hidden"
             type="file"
+            disabled={busy}
             multiple
             accept={ACCEPT}
             tabIndex={-1}
@@ -376,12 +440,12 @@ export function ImportPanel({
               disabled={busy}
               onClick={() => fileInput.current?.click()}
             >
-              Import .md / .json / .txt…
+              Import .md / .json / .jsonl / .txt…
             </button>
           </p>
           <p className="help">
-            Supports transcripts from Pull-AI-Context-Sessions, ChatGPT data exports (conversations.json), and
-            plain markdown.
+            Supports transcripts from Pull-AI-Context-Sessions, native Claude Code JSONL, ChatGPT data exports
+            (conversations.json), and plain markdown.
           </p>
           <p className="help help--pointer">Tip: you can also drag transcript files onto the window.</p>
         </section>
@@ -395,6 +459,7 @@ export function ImportPanel({
             <span className="field-label">Provider</span>
             <select
               className="field field--select"
+              disabled={busy}
               value={provider}
               onChange={(event) => {
                 const chosen = PROVIDER_IDS.find((id) => id === event.target.value);
@@ -412,6 +477,7 @@ export function ImportPanel({
             <textarea
               ref={pasteBox}
               className="field field--paste"
+              disabled={busy}
               rows={3}
               placeholder="Paste a transcript here"
               aria-label="Paste a transcript here"
@@ -436,7 +502,7 @@ export function ImportPanel({
           <p className="button-row">
             {textToImport !== "" ? (
               <>
-                <button type="button" className="button" onClick={clearPaste}>
+                <button type="button" className="button" disabled={busy} onClick={clearPaste}>
                   Clear
                 </button>
                 <button
@@ -449,7 +515,7 @@ export function ImportPanel({
                 </button>
               </>
             ) : (
-              <button type="button" className="button" onClick={readClipboard}>
+              <button type="button" className="button" disabled={busy} onClick={readClipboard}>
                 <ClipboardPaste size={16} aria-hidden="true" />
                 Paste Transcript
               </button>
@@ -484,6 +550,7 @@ export function ImportPanel({
         ) : status !== null ? (
           <StatusNotice status={status} />
         ) : null}
+        {recovery}
       </div>
       <footer className="dialog__footer">
         <button type="button" className="button button--primary" onClick={onRequestClose}>

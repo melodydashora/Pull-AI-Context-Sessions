@@ -15,7 +15,10 @@
   "scripts": {
     "dev": "node server/src/dev.ts",
     "build": "npm run build --workspace @sessionvault/app",
+    "build:browser": "npm run build --workspace @sessionvault/app -- --mode browser-vault",
     "start": "node server/src/main.ts",
+    "prepare:publish": "npm run check && npm run build && node scripts/check-publishing.ts",
+    "db:development": "VAULT_DEV_SCHEMA=1 node server/src/secure-admin.ts schema",
     "test": "vitest run",
     "typecheck": "tsc -p core && tsc -p server && tsc -p app",
     "lint": "biome check .",

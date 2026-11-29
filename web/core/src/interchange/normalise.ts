@@ -15,6 +15,7 @@
 // refuse (a provider of more than 200 characters, an id that is no UUID, a date no file can hold)
 // comes back as problems, and nothing is to be stored.
 
+import { remapHandoffSources } from "./continuity.ts";
 import {
   assemble,
   EMPTY_OBJECT,
@@ -97,6 +98,16 @@ export function toVaultSession(
       extra: unknownProperties(message, MESSAGE_KEY_SET),
     }),
   );
+  let extra = unknownProperties(session, SESSION_KEY_SET);
+  if (extra.x_continuity !== undefined && messageIds.length > 0) {
+    const replacements = new Map<string, string>();
+    session.messages.forEach((message, index) => {
+      const assigned = messageIds[index];
+      if (assigned !== undefined && assigned !== message.id) replacements.set(message.id, assigned);
+    });
+    const rows = remapHandoffSources(extra.x_continuity, replacements);
+    if (rows !== extra.x_continuity) extra = assemble(extra, { x_continuity: rows });
+  }
   return makeSession({
     id,
     project_id: projectId,
@@ -112,7 +123,7 @@ export function toVaultSession(
     updated_at: dateOf(session.updated_at),
     attachments,
     messages,
-    extra: unknownProperties(session, SESSION_KEY_SET),
+    extra,
   });
 }
 

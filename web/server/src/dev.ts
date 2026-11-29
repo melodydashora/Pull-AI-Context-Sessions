@@ -19,6 +19,8 @@ import {
   requestListener,
   SECURITY_HEADERS,
 } from "./app.ts";
+import type { CaptureService } from "./capture.ts";
+import { configuredSecure } from "./secure.ts";
 import { buildOptions, closeOnSignal, type Environment, listen, listenTarget, startupLine } from "./start.ts";
 
 const APP_DIR = fileURLToPath(new URL("../../app", import.meta.url));
@@ -137,6 +139,8 @@ export function developmentNotice(env: Environment): string[] {
 }
 
 export interface DevOptions {
+  readonly secure?: CaptureService;
+  readonly capture?: CaptureService;
   /** Package version, shown by /api/version. */
   readonly version: string;
   /** Build id (a short commit id, or "dev"). */
@@ -216,7 +220,14 @@ export async function createDevApp(options: DevOptions): Promise<DevApp> {
   };
   server.on(
     "request",
-    requestListener({ version: options.version, build: options.build, pages, allowedHosts }),
+    requestListener({
+      version: options.version,
+      build: options.build,
+      pages,
+      allowedHosts,
+      ...(options.capture ? { capture: options.capture } : {}),
+      ...(options.secure ? { secure: options.secure } : {}),
+    }),
   );
 
   // A hot-reload connection stays open for as long as the page does. Closing must not wait for it.
@@ -229,6 +240,8 @@ export async function createDevApp(options: DevOptions): Promise<DevApp> {
   return {
     server,
     async close() {
+      options.capture?.close();
+      options.secure?.close();
       await vite.close();
       await new Promise<void>((done) => {
         server.close(() => done());
@@ -244,11 +257,13 @@ export async function createDevApp(options: DevOptions): Promise<DevApp> {
 // import.meta.main exists from Node 24.2 on.
 if (import.meta.main) {
   const { version, build } = buildOptions(process.env);
+  const secure = configuredSecure(process.env, true);
   const app = await createDevApp({
     version,
     build,
     hosts: developmentHosts(process.env),
     frameAncestors: previewPaneAncestors(process.env),
+    secure,
   });
   const port = await listen(app.server, listenTarget(process.env));
   console.log(startupLine({ version, build }, port, true));

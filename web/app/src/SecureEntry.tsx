@@ -340,6 +340,7 @@ export function SecureEntry() {
                       ? {
                           name: String(data.get("name") ?? ""),
                           inviteCode: String(data.get("inviteCode") ?? ""),
+                          acceptedTerms: data.get("terms") === "on",
                           termsVersion: TERMS_VERSION,
                         }
                       : {}),

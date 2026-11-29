@@ -1,5 +1,6 @@
 declare const __TERMS_TEXT__: string;
-export const TERMS_VERSION = "0.2";
+
+export { TERMS_VERSION } from "../../core/src/terms-version.ts";
 export const termsText = typeof __TERMS_TEXT__ === "string" ? __TERMS_TEXT__ : "";
 
 /** Render trusted bundled text as text, never as imported HTML. Provider links remain usable. */

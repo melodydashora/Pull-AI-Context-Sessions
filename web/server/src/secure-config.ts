@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { betterAuth } from "better-auth";
+import { betterAuth, getCurrentAdapter } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import type { Pool } from "pg";
+import { TERMS_VERSION } from "../../core/src/terms-version.ts";
 import { createVaultCipher } from "./vault-crypto.ts";
 
 export function secureConfiguration(env: NodeJS.ProcessEnv, development: boolean) {
@@ -37,12 +38,41 @@ export function secureConfiguration(env: NodeJS.ProcessEnv, development: boolean
 }
 
 export type SecureConfiguration = ReturnType<typeof secureConfiguration>;
+function invitationHash(code: unknown) {
+  if (typeof code !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(code))
+    throw new APIError("FORBIDDEN", { message: "A valid invitation is required." });
+  return createHash("sha256").update(code).digest("hex");
+}
+
 export function makeAuth(pool: Pool, config: SecureConfiguration) {
   return betterAuth({
     database: pool,
     baseURL: config.origin,
     secret: config.secret,
     trustedOrigins: [config.origin],
+    // Existing accounts predate this record and keep null acceptance fields.
+    user: {
+      additionalFields: {
+        termsAcceptedVersion: { type: "string", required: false, input: false, returned: false },
+        termsAcceptedAt: { type: "date", required: false, input: false, returned: false },
+      },
+    },
+    plugins: [
+      {
+        id: "sessionvault-invitations",
+        schema: {
+          signupInvite: {
+            modelName: "sv_invites",
+            disableMigration: true, // secure-schema.ts already owns this table, including previous invitations.
+            fields: {
+              hash: { type: "string" },
+              expiresAt: { type: "date", fieldName: "expires_at" },
+              usedAt: { type: "date", fieldName: "used_at", required: false },
+            },
+          },
+        },
+      },
+    ],
     emailAndPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 },
     advanced: {
       useSecureCookies: config.origin.startsWith("https:"),
@@ -57,17 +87,45 @@ export function makeAuth(pool: Pool, config: SecureConfiguration) {
       customRules: { "/sign-in/email": { window: 60, max: 5 }, "/sign-up/email": { window: 60, max: 3 } },
     },
     logger: { disabled: true },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user, context) => {
+            if (context?.path !== "/sign-up/email")
+              throw new APIError("FORBIDDEN", { message: "An invitation is required to create an account." });
+            // PostgreSQL rolls this claim back if user, account or session creation fails.
+            const adapter = await getCurrentAdapter(context.context.adapter);
+            const now = new Date();
+            const claimed = await adapter.updateMany({
+              model: "signupInvite",
+              where: [
+                { field: "hash", value: invitationHash(context.body?.inviteCode) },
+                { field: "usedAt", value: null },
+                { field: "expiresAt", operator: "gt", value: now },
+              ],
+              update: { usedAt: now },
+            });
+            if (claimed !== 1)
+              throw new APIError("FORBIDDEN", { message: "A valid invitation is required." });
+            return { data: { ...user, termsAcceptedVersion: TERMS_VERSION, termsAcceptedAt: now } };
+          },
+        },
+      },
+    },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== "/sign-up/email") return;
-        const code = ctx.body?.inviteCode;
-        if (typeof code !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(code))
-          throw new APIError("FORBIDDEN", { message: "A valid invitation is required." });
-        const result = await pool.query(
-          "UPDATE sv_invites SET used_at=now() WHERE hash=$1 AND used_at IS NULL AND expires_at>now() RETURNING hash",
-          [createHash("sha256").update(code).digest("hex")],
+        if (ctx.body?.acceptedTerms !== true || ctx.body?.termsVersion !== TERMS_VERSION)
+          throw new APIError("BAD_REQUEST", {
+            message: "Accept the current Terms of Use to create an account.",
+          });
+        // Reject invalid invites before the endpoint looks up the submitted email.
+        const available = await pool.query(
+          "SELECT 1 FROM sv_invites WHERE hash=$1 AND used_at IS NULL AND expires_at>now()",
+          [invitationHash(ctx.body.inviteCode)],
         );
-        if (!result.rowCount) throw new APIError("FORBIDDEN", { message: "A valid invitation is required." });
+        if (!available.rowCount)
+          throw new APIError("FORBIDDEN", { message: "A valid invitation is required." });
       }),
     },
   });

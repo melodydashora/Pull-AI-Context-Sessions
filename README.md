@@ -10,7 +10,7 @@ GitHub still shows two older branches, `sessionvault-app` and `claude/per-chat-a
 |---|---|---|
 | `apple/` | **SessionVault**, a native macOS and iOS app (SwiftUI, SwiftData). It imports, stores, searches and exports sessions, and can continue one with Claude. Details: `apple/README.md`. | The live app. Builds on a Mac only. |
 | `puller/` | **pull_sessions.py**, a Python + Playwright script that saves Claude Code session pages (`claude.ai/code/session_...` links) as Markdown and JSON files. Details: `puller/README.md`. | Written for Windows, macOS and Replit. No run has captured a full transcript yet, so try one link first. |
-| `web/` | **SessionVault for the web**: the build brief (`web/HANDOFF.md`), the documents and test fixtures taken from the Apple app, and later the web app itself. | Being built in a Replit workspace. No app code yet. |
+| `web/` | **SessionVault for the web** imports AI conversations, exports context packs, and links decisions and next steps to source messages in the Continuity Table. | The browser build uses IndexedDB. The account build uses Node and PostgreSQL. See [web setup](web/SECURE-VAULT.md). |
 | `reference/session-capture-ios/` | **Session Capture**, a parallel iOS-only attempt written on 2026-08-05 without a Swift toolchain, with its planning documents. | Donor code only. It compiles (checked for the iOS Simulator) but has never been run or tested. Its documents are historical. |
 
 `.replit` at the top level configures the Replit workspace (a sign-in workflow for the puller). It is used only on Replit.
@@ -33,7 +33,19 @@ cd Pull-AI-Context-Sessions
   git config user.email "ID+username@users.noreply.github.com"
   ```
 
-## Build the app (Mac only)
+## Build the browser app
+
+With Node 24 installed, run the following from the repository root.
+
+```bash
+cd web
+npm ci
+npm run build:browser
+```
+
+Serve `web/app/dist/` on an HTTPS static host. Open **Continuity Table** from the session list, import a transcript and choose **Add handoff**. Use **Export vault** to download the sessions and handoffs stored in this browser.
+
+## Build the Apple app (Mac only)
 
 So far the app has been built only with Xcode 27 beta; the project format needs Xcode 16 or newer. One target builds for macOS 14+ and iOS 17+. Open `apple/SessionVault.xcodeproj` in Xcode and press Run, or use Terminal:
 

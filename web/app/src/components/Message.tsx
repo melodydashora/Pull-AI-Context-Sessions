@@ -8,7 +8,9 @@ import {
   messageRecordMarkdown,
   messageSegments,
   recordSegmentMarkdown,
+  transcriptSegmentMarkdown,
   type VaultMessage,
+  type VaultSession,
 } from "@sessionvault/core";
 import { type InlineNode, parseInline, type RenderBlock, renderBlocks } from "@sessionvault/core/display";
 import { memo, type ReactNode, useMemo } from "react";
@@ -128,12 +130,21 @@ export const TextBlocks = memo(function TextBlocks({
  */
 export const MessageBubble = memo(function MessageBubble({
   message,
+  attachments,
+  records = true,
   onCopyFailed,
 }: {
   message: VaultMessage;
+  attachments?: VaultSession["attachments"];
+  records?: boolean;
   onCopyFailed: () => void;
 }) {
   const segments = useMemo(() => messageSegments(message), [message]);
+  const cleanParts = useMemo(
+    () => (records ? [] : segments.map((part) => transcriptSegmentMarkdown(part, attachments))),
+    [segments, records, attachments],
+  );
+  if (!records && !cleanParts.some(Boolean)) return null;
   return (
     <article
       id={`message-${message.id}`}
@@ -141,9 +152,11 @@ export const MessageBubble = memo(function MessageBubble({
       className={isUserRole(message.role) ? "bubble bubble--user" : "bubble"}
     >
       <header className="bubble__header">
-        <span className="bubble__role">{roleName(message.role)}</span>
+        <span className="bubble__role">
+          {!records && message.role === "tool" ? "Tool" : roleName(message.role)}
+        </span>
         <CopyButton
-          getText={() => messageRecordMarkdown(message)}
+          getText={() => (records ? messageRecordMarkdown(message) : cleanParts.filter(Boolean).join("\n\n"))}
           label="Copy"
           copiedLabel="Copied"
           accessibleName="Copy message"
@@ -152,7 +165,7 @@ export const MessageBubble = memo(function MessageBubble({
           onFailed={onCopyFailed}
         />
       </header>
-      {segments.some((segment) => segment.type === "source_record") ? (
+      {records && segments.some((segment) => segment.type === "source_record") ? (
         <p>
           <small>Copy includes source metadata.</small>
         </p>
@@ -174,15 +187,21 @@ export const MessageBubble = memo(function MessageBubble({
                 }}
                 onCopyFailed={onCopyFailed}
               />
-              <details>
-                <summary>Code metadata</summary>
-                <CodeBlock
-                  block={{ type: "code", code: JSON.stringify(metadata, null, 2), language: "json" }}
-                  onCopyFailed={onCopyFailed}
-                />
-              </details>
+              {records && (
+                <details>
+                  <summary>Code metadata</summary>
+                  <CodeBlock
+                    block={{ type: "code", code: JSON.stringify(metadata, null, 2), language: "json" }}
+                    onCopyFailed={onCopyFailed}
+                  />
+                </details>
+              )}
             </div>
           );
+        }
+        if (!records) {
+          const text = cleanParts[index];
+          return text ? <TextBlocks key={key} text={text} onCopyFailed={onCopyFailed} /> : null;
         }
         const record = (
           <TextBlocks key={key} text={recordSegmentMarkdown(segment)} onCopyFailed={onCopyFailed} />

@@ -283,7 +283,7 @@ describe("the non-test sources of the vault functions and the index of the packa
       encoding: "utf8",
     });
     expect(JSON.parse(output)).toEqual({
-      exports: 32,
+      exports: 34,
       firstLine: "# Context pack: t",
       route: "transcript",
       tags: ["a", "b"],

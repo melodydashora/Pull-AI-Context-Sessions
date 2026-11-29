@@ -34,6 +34,7 @@ export type FileReport =
       readonly kind: "vault";
       readonly file: string;
       readonly counts: DocumentImportCounts;
+      readonly sessionId?: string;
       readonly flags: readonly ImportFlag[];
       readonly notices?: readonly string[];
     }
@@ -95,12 +96,14 @@ function importCheckedFile(
         report: { kind: "refused", file, message: first?.message ?? "The file is not a valid vault file." },
       };
     }
+    const single = merged.report.kind === "session" ? merged.report.sessions[0] : undefined;
     return {
       vault: merged.vault,
       report: {
         kind: "vault",
         file,
         counts: merged.report.counts,
+        ...(single ? { sessionId: single.copyId ?? single.id } : {}),
         flags: opened.flags,
         ...(merged.report.warnings.total + merged.report.repairs.total > 0
           ? {

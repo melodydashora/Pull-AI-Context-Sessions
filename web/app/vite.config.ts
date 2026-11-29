@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { buildBrowserCapture, extensionFilename } from "../browser-capture/build.ts";
 
 const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
   version?: string;
@@ -23,7 +24,28 @@ function buildId(): string {
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: "sessionvault-browser-capture-download",
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          if (
+            req.url?.split("?")[0] !== `/${extensionFilename}` ||
+            (req.method !== "GET" && req.method !== "HEAD")
+          )
+            return next();
+          const bytes = buildBrowserCapture();
+          res.setHeader("Content-Type", "application/zip");
+          res.setHeader("Content-Length", bytes.byteLength);
+          res.end(req.method === "HEAD" ? undefined : bytes);
+        });
+      },
+      generateBundle() {
+        this.emitFile({ type: "asset", fileName: extensionFilename, source: buildBrowserCapture() });
+      },
+    },
+  ],
   define: {
     __APP_VERSION__: JSON.stringify(packageJson.version ?? "0.0.0"),
     __BUILD_ID__: JSON.stringify(buildId()),

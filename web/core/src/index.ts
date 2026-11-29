@@ -290,9 +290,11 @@ export {
   selectSessions,
   sessionContextPack,
   sessionCountLabel,
+  sessionTranscriptMarkdown,
   sortProjects,
   type TagCount,
   type TimelineGroup,
   tagList,
   timelineGroups,
+  transcriptSegmentMarkdown,
 } from "./vault/index.ts";

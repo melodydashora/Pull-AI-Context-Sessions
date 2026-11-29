@@ -1,13 +1,20 @@
 // One session (docs/design.md 4.5.5, 4.6.4): a toolbar with the context pack actions, the
 // header of the session, and its transcript.
 
-import { fileSystemSafe, sessionContextPack, type VaultSession } from "@sessionvault/core";
-import { ChevronLeft, Download, Link as LinkIcon, MessageSquareText } from "lucide-react";
+import {
+  fileSystemSafe,
+  sessionContextPack,
+  sessionTranscriptMarkdown,
+  type VaultSession,
+} from "@sessionvault/core";
+import { ChevronLeft, Download, Link as LinkIcon, MessageSquareText, Printer } from "lucide-react";
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { downloadText } from "../clipboard.ts";
 import { mediumDate, providerId, safeHttpLink, shownTitle, turnsLabel } from "../format.ts";
 import { appHref } from "../route.ts";
 import { CopyButton, EmptyState, IconButton, ProviderChip } from "./controls.tsx";
+import { DiscussTranscript } from "./DiscussTranscript.tsx";
 import { MessageBubble, TextBlocks } from "./Message.tsx";
 import { SecureOutputs } from "./SecureOutputs.tsx";
 
@@ -27,10 +34,14 @@ function whenIdle(run: () => void): () => void {
 function Transcript({
   session,
   sourceMessageId,
+  records,
+  showAll,
   onCopyFailed,
 }: {
   session: VaultSession;
   sourceMessageId: string | null;
+  records: boolean;
+  showAll: boolean;
   onCopyFailed: () => void;
 }) {
   const total = session.messages.length;
@@ -38,7 +49,7 @@ function Transcript({
   const targetIndex = sourceMessageId
     ? session.messages.findIndex((message) => message.id === sourceMessageId)
     : -1;
-  const visible = Math.max(mounted, targetIndex + 1);
+  const visible = showAll ? total : Math.max(mounted, targetIndex + 1);
   useEffect(() => {
     if (sourceMessageId && targetIndex >= 0) {
       const target = document.getElementById(`message-${sourceMessageId}`);
@@ -66,7 +77,13 @@ function Transcript({
         <p role="status">The linked message is missing from this copy of the session.</p>
       ) : null}
       {session.messages.slice(0, visible).map((message) => (
-        <MessageBubble key={message.id} message={message} onCopyFailed={onCopyFailed} />
+        <MessageBubble
+          key={message.id}
+          message={message}
+          attachments={session.attachments}
+          records={records || (!showAll && message.id === sourceMessageId)}
+          onCopyFailed={onCopyFailed}
+        />
       ))}
     </div>
   );
@@ -81,12 +98,14 @@ export function SessionDetail({
   session,
   sourceMessageId = null,
   fromContinuity = false,
+  onSaveDiscussion,
   onBack,
   onCopyFailed,
 }: {
   session: VaultSession;
   sourceMessageId?: string | null;
   fromContinuity?: boolean;
+  onSaveDiscussion?: (text: string) => Promise<void>;
   onBack: () => void;
   onCopyFailed: () => void;
 }) {
@@ -94,6 +113,19 @@ export function SessionDetail({
   // request sits between the click and the write (design.md 4.6.4; web-platform.md 6.1).
   const contextPack = (): string =>
     sessionContextPack(session, { timeZone: viewerTimeZone(), preserveRecords: true });
+  const [records, setRecords] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const before = () => flushSync(() => setPrinting(true));
+    const after = () => setPrinting(false);
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    return () => {
+      window.removeEventListener("beforeprint", before);
+      window.removeEventListener("afterprint", after);
+    };
+  }, []);
+  const cleanText = () => sessionTranscriptMarkdown(session);
   const sourceLink = safeHttpLink(session.source_url);
   const metadata = session.extra.x_capture;
   const capture =
@@ -116,24 +148,21 @@ export function SessionDetail({
         </a>
         <div className="toolbar__actions">
           <CopyButton
-            getText={contextPack}
-            label="Copy Context Pack"
+            getText={cleanText}
+            label="Copy transcript"
             copiedLabel="Copied!"
             variant="toolbar"
             holdMs={2000}
             onFailed={onCopyFailed}
           />
           <IconButton
-            label="Download Context Pack"
+            label="Download transcript Markdown"
             icon={Download}
             onClick={() =>
-              downloadText(
-                `${fileSystemSafe(session.title)}.md`,
-                contextPack(),
-                "text/markdown;charset=utf-8",
-              )
+              downloadText(`${fileSystemSafe(session.title)}.md`, cleanText(), "text/markdown;charset=utf-8")
             }
           />
+          <IconButton label="Print transcript" icon={Printer} onClick={() => window.print()} />
         </div>
       </div>
       <div className="detail__content">
@@ -167,7 +196,8 @@ export function SessionDetail({
             </a>
           ) : null}
           <p className="session-header__meta">
-            {`Original date ${mediumDate(session.created_at)} · imported ${mediumDate(session.imported_at)} · ${turnsLabel(session.message_count)}`}
+            {capture === null ? `Original date ${mediumDate(session.created_at)} · ` : ""}
+            {`Imported ${mediumDate(session.imported_at)} · ${turnsLabel(session.message_count)}`}
           </p>
           {capture !== null ? (
             <aside className="notice" aria-label="Capture coverage">
@@ -180,12 +210,54 @@ export function SessionDetail({
                 {"coverage" in capture && typeof capture.coverage === "string" ? (
                   <p>{capture.coverage}</p>
                 ) : null}
+                {"warnings" in capture && Array.isArray(capture.warnings)
+                  ? capture.warnings
+                      .filter((item): item is string => typeof item === "string")
+                      .map((warning, index) => <p key={String(index)}>{warning}</p>)
+                  : null}
               </div>
             </aside>
           ) : null}
         </header>
-        <SecureOutputs key={session.id} session={session} />
-        <Transcript session={session} sourceMessageId={sourceMessageId} onCopyFailed={onCopyFailed} />
+        <DiscussTranscript session={session} {...(onSaveDiscussion ? { onSaveDiscussion } : {})} />
+        <details className="record-exports">
+          <summary>Original records and exports</summary>
+          <label>
+            <input type="checkbox" checked={records} onChange={(event) => setRecords(event.target.checked)} />{" "}
+            Show original records in transcript
+          </label>
+          <div className="button-row">
+            <CopyButton
+              getText={contextPack}
+              label="Copy Context Pack"
+              copiedLabel="Copied!"
+              variant="small"
+              holdMs={2000}
+              onFailed={onCopyFailed}
+            />
+            <button
+              type="button"
+              className="button"
+              onClick={() =>
+                downloadText(
+                  `${fileSystemSafe(session.title)}-records.md`,
+                  contextPack(),
+                  "text/markdown;charset=utf-8",
+                )
+              }
+            >
+              Download Context Pack
+            </button>
+          </div>
+          <SecureOutputs key={session.id} session={session} />
+        </details>
+        <Transcript
+          session={session}
+          sourceMessageId={sourceMessageId}
+          records={records && !printing}
+          showAll={printing}
+          onCopyFailed={onCopyFailed}
+        />
       </div>
     </section>
   );

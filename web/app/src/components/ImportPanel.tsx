@@ -1,9 +1,6 @@
 // Import Sessions (docs/design.md 4.5.6 and 4.6.6): From Link, From Files, From Clipboard, one
 // status line that each new result replaces, and "Done". A dialog on wide screens, a full page on
 // narrow ones. Files and pasted text are parsed in the browser (corrections.md 1.6.1).
-//
-// Not in this version: "Capture Transcript" (the server-side capture of a share link comes
-// with phase 3), and parsing in a worker; a file above 50 MB is refused instead.
 
 import { looksLikeLink, type Provider } from "@sessionvault/core";
 import {
@@ -33,6 +30,7 @@ import {
 import { type FileReport, type PasteChoices, type PasteReport, reviewPreview } from "../importing.ts";
 import { IconButton, type Status, StatusNotice } from "./controls.tsx";
 import { LinkCapture } from "./LinkCapture.tsx";
+import { PublicLinkCapture } from "./PublicLinkCapture.tsx";
 
 export interface PickedFile {
   readonly name: string;
@@ -82,6 +80,8 @@ function notesOf(report: FileReport): string[] {
 
 /** The one session an import created, when it created exactly one. */
 function onlySession(reports: readonly FileReport[]): string | null {
+  const first = reports.length === 1 ? reports[0] : undefined;
+  if (first?.kind === "vault") return first.sessionId ?? null;
   const created = reports.flatMap((report) => (report.kind === "sessions" ? report.sessions : []));
   const only = created.length === 1 ? created[0] : undefined;
   return only === undefined ? null : only.id;
@@ -165,6 +165,7 @@ export function ImportPanel({
               kind: notes.length > 0 ? "warning" : "success",
               text: vaultFileMessage(only.file, only.counts),
               ...details,
+              ...(action === undefined ? {} : { action }),
             };
           case "rejected": {
             const kept = unknownJson.current;
@@ -340,7 +341,7 @@ export function ImportPanel({
       setStatus({
         kind: "info",
         text: browserOnly
-          ? "Source link added. Paste the transcript below."
+          ? "Share link ready. Select Capture conversation."
           : "That's a link — it's now in the From Link field.",
       });
       linkField.current?.focus();
@@ -367,51 +368,55 @@ export function ImportPanel({
         <IconButton label="Close" icon={X} onClick={onRequestClose} />
       </header>
       <div className="dialog__body">
-        <section className="import-section" aria-labelledby="import-link">
-          <h3 id="import-link" className="import-section__title">
-            <Compass size={16} aria-hidden="true" />
-            {browserOnly ? "Source link (optional)" : "From Link"}
-          </h3>
-          <input
-            ref={linkField}
-            className="field"
-            type="url"
-            inputMode="url"
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
-            placeholder="https://claude.ai/share/…"
-            aria-label="Link"
-            disabled={busy}
-            value={link}
-            onChange={(event) => setLink(event.target.value)}
-          />
-          {link.trim() !== "" && sourceUrl === null ? (
-            <p className="help help--warning">
-              <TriangleAlert size={16} aria-hidden="true" />
-              That doesn't look like a link.
-            </p>
-          ) : null}
-          {sourceUrl !== null ? (
-            <p>
-              <a className="button" href={sourceUrl} target="_blank" rel="noopener noreferrer">
-                Open Link
-                <ExternalLink size={16} aria-hidden="true" />
-              </a>
-            </p>
-          ) : null}
-          {browserOnly ? (
-            <p className="help">Add the original conversation link to a transcript you paste below.</p>
-          ) : (
-            <>
-              <LinkCapture url={sourceUrl} importFile={actions.importFile} onOpenSession={onOpenSession} />
-              <p className="help">
-                Links that require sign-in need a capture from your own signed-in browser. You can also paste
-                or import its transcript below.
+        {browserOnly ? (
+          <section className="import-section">
+            <PublicLinkCapture
+              value={link}
+              onChange={setLink}
+              inputRef={linkField}
+              disabled={busy}
+              importFile={actions.importFile}
+              onOpen={onOpenSession}
+            />
+          </section>
+        ) : (
+          <section className="import-section" aria-labelledby="import-link">
+            <h3 id="import-link" className="import-section__title">
+              <Compass size={16} aria-hidden="true" />
+              From Link
+            </h3>
+            <input
+              ref={linkField}
+              className="field"
+              type="url"
+              inputMode="url"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="https://claude.ai/share/…"
+              aria-label="Link"
+              disabled={busy}
+              value={link}
+              onChange={(event) => setLink(event.target.value)}
+            />
+            {link.trim() !== "" && sourceUrl === null ? (
+              <p className="help help--warning">
+                <TriangleAlert size={16} aria-hidden="true" />
+                That doesn't look like a link.
               </p>
-            </>
-          )}
-        </section>
+            ) : null}
+            {sourceUrl !== null ? (
+              <p>
+                <a className="button" href={sourceUrl} target="_blank" rel="noopener noreferrer">
+                  Open Link
+                  <ExternalLink size={16} aria-hidden="true" />
+                </a>
+              </p>
+            ) : null}
+            <LinkCapture url={sourceUrl} importFile={actions.importFile} onOpenSession={onOpenSession} />
+            <p className="help">You can also paste a conversation or import its transcript below.</p>
+          </section>
+        )}
 
         <section className="import-section" aria-labelledby="import-files">
           <h3 id="import-files" className="import-section__title">

@@ -3,10 +3,12 @@
 import { APP_NAME, formatBuildLabel, listSessions } from "@sessionvault/core";
 import { MessagesSquare, TriangleAlert } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { browserOnly } from "./browser-mode.ts";
 import { BUILD } from "./build.ts";
 import { ContinuityTable } from "./components/ContinuityTable.tsx";
 import { EmptyState } from "./components/controls.tsx";
 import { type ImportActions, ImportPanel } from "./components/ImportPanel.tsx";
+import { PublicLinkCapture } from "./components/PublicLinkCapture.tsx";
 import { SessionDetail } from "./components/SessionDetail.tsx";
 import { SessionList } from "./components/SessionList.tsx";
 import { VaultStorage } from "./components/VaultStorage.tsx";
@@ -45,7 +47,7 @@ export function VaultApp({
   notice?: ReactNode;
 }) {
   const navigation = useNavigation(initialPath);
-  const { location, openSession, openContinuity, showList, openImport, closeImport } = navigation;
+  const { location, openSession, showList, openImport, closeImport } = navigation;
 
   const { vault, importFile, importPaste } = storage;
   const actions = useMemo<ImportActions>(
@@ -57,6 +59,7 @@ export function VaultApp({
     [importFile, importPaste],
   );
 
+  const [shareLink, setShareLink] = useState("");
   const [query, setQuery] = useState("");
   const now = useNow(60_000);
   const listed = useMemo(() => listSessions(vault.sessions, { kind: "all" }, query), [vault.sessions, query]);
@@ -197,7 +200,18 @@ export function VaultApp({
         now={now}
         onOpen={openSession}
         onImport={openImport}
-        onContinuity={openContinuity}
+        capture={
+          browserOnly ? (
+            <PublicLinkCapture
+              value={shareLink}
+              onChange={setShareLink}
+              importFile={importFile}
+              onOpen={openSession}
+              onImport={openImport}
+              disabled={storage.loading}
+            />
+          ) : undefined
+        }
         notice={notice ?? <VaultStorage storage={storage} />}
         footer={
           <p className="build">
@@ -224,6 +238,14 @@ export function VaultApp({
             sourceMessageId={location.screen.name === "detail" ? (location.screen.messageId ?? null) : null}
             onBack={showList}
             onCopyFailed={copyFailed}
+            onSaveDiscussion={async (text) => {
+              const result = await importFile({
+                name: "discussion.md",
+                bytes: new TextEncoder().encode(text),
+              });
+              if (result.kind !== "sessions" || result.sessions.length === 0)
+                throw new Error("The discussion could not be saved.");
+            }}
           />
         ) : storage.loading ? (
           <p className="notice" role="status">
@@ -243,8 +265,12 @@ export function VaultApp({
         ) : (
           <EmptyState
             icon={MessagesSquare}
-            title="No Session Selected"
-            description="Import a session or pick one from the list."
+            title={browserOnly ? "Open a conversation" : "No Session Selected"}
+            description={
+              browserOnly
+                ? "Capture a public chat or select a saved session to read, copy, and discuss its transcript."
+                : "Import a session or pick one from the list."
+            }
           />
         )}
       </main>

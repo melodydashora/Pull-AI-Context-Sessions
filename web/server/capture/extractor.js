@@ -99,7 +99,11 @@ export async function extractPublicConversation(options) {
     const role = node.getAttribute("data-message-author-role");
     if (role === "user" || role === "assistant" || role === "system" || role === "tool") return role;
     if (node.matches('user-query, .query-text, [data-testid="user-message"]')) return "user";
-    if (node.matches('model-response, .response-container, [data-testid="assistant-message"]'))
+    if (
+      node.matches(
+        'model-response, response-container, .response-container, [data-testid="assistant-message"]',
+      )
+    )
       return "assistant";
     return "unknown";
   }
@@ -118,7 +122,7 @@ export async function extractPublicConversation(options) {
     return document.scrollingElement ?? document.documentElement;
   }
   const roleSelector =
-    '[data-message-author-role],user-query,model-response,[data-testid="user-message"],[data-testid="assistant-message"]';
+    '[data-message-author-role],user-query,model-response,share-turn-viewer response-container,[data-testid="user-message"],[data-testid="assistant-message"]';
   let selector = roleSelector;
   let indexed = false;
   if (root.querySelectorAll(selector).length === 0) {
@@ -194,7 +198,13 @@ export async function extractPublicConversation(options) {
         if (!identities.has(element)) identities.set(element, `dom-${nextId++}`);
         id = identities.get(element);
       }
-      const segments = segmentsOf(element);
+      // Gemini share pages wrap each speaker's message in controls and screen-reader labels.
+      const bodies = element.matches("share-turn-viewer user-query")
+        ? outermost([...element.querySelectorAll(".query-text")])
+        : element.matches("share-turn-viewer response-container")
+          ? outermost([...element.querySelectorAll("message-content .markdown")])
+          : [];
+      const segments = bodies.length ? bodies.flatMap(segmentsOf) : segmentsOf(element);
       if (!segments.length) continue;
       const bytes = segments.reduce((total, segment) => total + encoder.encode(segment.text).length, 0);
       const before = collected.get(id);

@@ -325,7 +325,7 @@ export function SessionList({
   now,
   onOpen,
   onImport,
-  onContinuity,
+  capture,
   notice,
   footer,
 }: {
@@ -341,7 +341,7 @@ export function SessionList({
   now: Date;
   onOpen: (id: string) => void;
   onImport: () => void;
-  onContinuity?: () => void;
+  capture?: ReactNode;
   notice?: ReactNode;
   footer?: ReactNode;
 }) {
@@ -355,19 +355,7 @@ export function SessionList({
           </h1>
           <IconButton label="Import" icon={Import} onClick={onImport} />
         </div>
-        {onContinuity && (
-          <a
-            className="list-header__continuity"
-            href={appHref("/continuity")}
-            onClick={(event) => {
-              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-              event.preventDefault();
-              onContinuity();
-            }}
-          >
-            Continuity Table
-          </a>
-        )}
+        {capture}
         <label className="search">
           <Search size={16} aria-hidden="true" className="search__icon" />
           <span className="visually-hidden">Search</span>
@@ -403,7 +391,11 @@ export function SessionList({
         <EmptyState
           icon={Inbox}
           title="Your Vault Is Empty"
-          description="Save AI conversations two ways: share or paste a conversation, or import .md / .json / .txt transcript files."
+          description={
+            capture
+              ? "Capture a public share above, or import a transcript file or pasted conversation."
+              : "Import a transcript file, a shared conversation, or pasted text."
+          }
           action={
             <button type="button" className="button button--primary" onClick={onImport}>
               Import

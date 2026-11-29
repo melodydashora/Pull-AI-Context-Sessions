@@ -1,4 +1,4 @@
-"""Real Chromium regression checks. Build web/app first; requires Python Playwright and Chromium."""
+"""Real Chromium regression checks. Requires the workspace dependencies, Python Playwright and Chromium."""
 from pathlib import Path
 import json
 import os
@@ -56,7 +56,9 @@ def check_continuity(browser, origin):
     page = context.new_page()
     page.goto(origin)
     open_local_vault(page)
-    page.get_by_role("link", name="Continuity Table").click()
+    expect(page.get_by_role("link", name="Continuity Table")).to_have_count(0)
+    page.goto(origin + "/continuity")
+    open_local_vault(page)
     table = page.get_by_role("table", name="Saved handoffs across sessions")
     expect(table).to_be_visible()
     table.get_by_role("button", name="Import session").click()
@@ -113,7 +115,8 @@ def check_continuity(browser, origin):
     open_import(restored)
     select_file(restored, archive, "continuity-backup.json")
     finish_file(restored)
-    restored.get_by_role("link", name="Continuity Table").click()
+    restored.goto(origin + "/continuity")
+    open_local_vault(restored)
     recovered = restored.get_by_role("row").filter(has_text="Keep the existing file format.")
     expect(recovered).to_contain_text("Verify the recovered attachment.")
     assert restored.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -136,6 +139,8 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="sessionvault-browser-") as folder:
         private = Path(folder)
+        dist = private / "dist"
+        subprocess.run([str(ROOT / "node_modules/.bin/vite"), "build", "--outDir", str(dist)], cwd=ROOT / "app", check=True)
         server_code = """
           import { createApp } from './server/src/app.ts';
           import { createCaptureService } from './server/src/capture.ts';
@@ -146,13 +151,13 @@ def main():
               turns:[{id:'task',role:'assistant',segments:[{type:'code',text:input.code,language:'python'}]}],
               source_records:[{url,body:JSON.stringify({task_id:'task-1',parent_task_id:'parent-1',status:'completed',output:'synthetic output'})}],
               partial:false,warnings:[]})}});
-          const server=createApp({staticDir:process.cwd()+'/app/dist',version:'test',build:'browser-check',capture});
+          const server=createApp({staticDir:input.dist,version:'test',build:'browser-check',capture});
           server.listen(0,'127.0.0.1',()=>console.log(server.address().port));
           process.on('SIGTERM',()=>{server.close();server.closeAllConnections();});
         """
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": folder, "LANG": "C.UTF-8"}
         server = subprocess.Popen([shutil.which("node"), "--input-type=module", "-e", server_code], cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        server.stdin.write(json.dumps({"key": KEY, "directory": str(private/"jobs"), "code": CODE}))
+        server.stdin.write(json.dumps({"key": KEY, "directory": str(private/"jobs"), "code": CODE, "dist": str(dist)}))
         server.stdin.close()
         selector = selectors.DefaultSelector()
         selector.register(server.stdout, selectors.EVENT_READ)

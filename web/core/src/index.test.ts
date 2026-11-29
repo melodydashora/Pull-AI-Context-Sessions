@@ -121,12 +121,12 @@ describe("the index of the package exports the public API of the three parts", (
     },
   );
 
-  it("how many: 19 values and 24 types of the importer, 61 and 61 of the interchange module, 32 and 21 of the vault functions", () => {
+  it("how many: 19 values and 24 types of the importer, 61 and 61 of the interchange module, 34 and 21 of the vault functions", () => {
     const count = (part: string, kind: "type" | "value"): number =>
       coreExportsFrom(part).filter((item) => item.kind === kind).length;
     expect([count("import", "value"), count("import", "type")]).toEqual([19, 24]);
     expect([count("interchange", "value"), count("interchange", "type")]).toEqual([61, 61]);
-    expect([count("vault", "value"), count("vault", "type")]).toEqual([32, 21]);
+    expect([count("vault", "value"), count("vault", "type")]).toEqual([34, 21]);
   });
 
   it("no name is exported twice", () => {
@@ -147,7 +147,7 @@ describe("the index of the package exports the public API of the three parts", (
         checked += 1;
       }
     }
-    expect(checked).toBe(19 + 61 + 32);
+    expect(checked).toBe(19 + 61 + 34);
     // With the three of the package itself, that is all there is.
     expect(Object.keys(core).sort()).toEqual(
       [
@@ -309,7 +309,7 @@ describe("the package as the server loads it", () => {
       encoding: "utf8",
     });
     expect(JSON.parse(output)).toEqual({
-      values: 3 + 19 + 61 + 32,
+      values: 3 + 19 + 61 + 34,
       label: "SessionVault 1.0.0 (build abc)",
       format: "sessionvault-interchange",
       version: 1,

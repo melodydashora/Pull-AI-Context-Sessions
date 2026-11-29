@@ -6,6 +6,7 @@ import {
   messageRecordMarkdown,
   messageSegments,
   sessionContextPack,
+  sessionTranscriptMarkdown,
   webGenerator,
 } from "@sessionvault/core";
 import { expect, it } from "vitest";
@@ -82,6 +83,20 @@ it("keeps code and supplied task records through app import, recovery and the re
   const codeSegment = session.messages.flatMap((m) => messageSegments(m)).find((s) => s.type === "code");
   expect(codeSegment?.text).toBe(code);
   const pack = sessionContextPack(session, { timeZone: "UTC", preserveRecords: true });
+  const transcript = sessionTranscriptMarkdown(session);
+  expect(transcript).toBe(
+    [
+      "# Synthetic task example",
+      "## User",
+      "same intentional message",
+      "## Assistant",
+      `\`\`\`\`python\n${code}\`\`\`\``,
+      "## Note",
+      "BACKGROUND_OUTPUT_EXAMPLE",
+      "## User",
+      "same intentional message\n",
+    ].join("\n\n"),
+  );
   expect(pack).toContain(code);
   for (const value of ["task-example", "parent-example", "BACKGROUND_OUTPUT_EXAMPLE", "completed"]) {
     expect(pack).toContain(value);

@@ -2,9 +2,9 @@
 
 SessionVault has two web builds. Run the commands below from `web/` with Node 24 and dependencies installed via `npm ci`.
 
-- `npm run build:browser` produces a static app in `app/dist/`. Serve this directory over HTTPS. It keeps sessions and handoffs in IndexedDB for the current origin and browser profile. Export vault downloads a portable backup. File and paste imports work locally.
-- `npm run build` produces the client for the Node server. With PostgreSQL, authentication and encryption configured, `npm start` serves the account-based vault. Server-managed capture and export jobs use this build.
-- In either build, open **Continuity Table** to save decisions, unfinished work and next steps. Each handoff belongs to a session and can link to a particular turn. Session context packs include those handoffs. A vault backup preserves their editable fields.
+- `npm run build:public` packages a stateless public-share capture endpoint and browser UI in `dist/server/index.js`. The browser keeps saved sessions in IndexedDB. Export vault downloads a portable backup. The public site can be opened on Windows, Linux, macOS and mobile browsers.
+- `npm run build:browser` produces the Vite client in `app/dist/`. A host serving just this folder supports local file and paste imports. The link form requires the same-origin public capture endpoint.
+- `npm run build` produces the client for the Node server. With PostgreSQL, authentication and encryption configured, `npm start` serves the account-based vault and its capture and export jobs.
 
 ## Imports and storage
 

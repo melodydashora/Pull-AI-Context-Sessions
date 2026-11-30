@@ -8,6 +8,7 @@
 // 7.2, (owner_id, id), an id that another user holds never collides, so nothing here knows of
 // other users (point 10).
 
+import { comparableHandoffs } from "./continuity.ts";
 import { type JsonValue, jsonEqual, newObject, unknownProperties } from "./json.ts";
 import { toVaultProject, toVaultSession } from "./normalise.ts";
 import {
@@ -185,6 +186,9 @@ function comparableSession(session: InterchangeSession, projectId: string | null
       out[key] = session.attachments.map((attachment) => unknownProperties(attachment, DATA_BASE64));
     } else if (key === "messages") {
       out[key] = session.messages.map((message) => unknownProperties(message, MESSAGE_ID));
+    } else if (key === "x_continuity") {
+      // Compare source turns by their position so a repeated import survives ID reassignment.
+      out[key] = comparableHandoffs(value, session.messages);
     } else out[key] = value;
   }
   return out;

@@ -1,7 +1,7 @@
 # SessionVault
 
 Tools for keeping AI chat sessions and carrying their context into new conversations.
-Everything in this repository (Pull-AI-Context-Sessions) is on the `main` branch, with one folder per component.
+Each component has its own folder.
 GitHub still shows two older branches, `sessionvault-app` and `claude/per-chat-attachment-fix-t5pumx`. They are history. Do not work on them.
 
 ## What is where
@@ -10,7 +10,7 @@ GitHub still shows two older branches, `sessionvault-app` and `claude/per-chat-a
 |---|---|---|
 | `apple/` | **SessionVault**, a native macOS and iOS app (SwiftUI, SwiftData). It imports, stores, searches and exports sessions, and can continue one with Claude. Details: `apple/README.md`. | The live app. Builds on a Mac only. |
 | `puller/` | **pull_sessions.py**, a Python + Playwright script that saves Claude Code session pages (`claude.ai/code/session_...` links) as Markdown and JSON files. Details: `puller/README.md`. | Written for Windows, macOS and Replit. No run has captured a full transcript yet, so try one link first. |
-| `web/` | **SessionVault for the web**: the build brief (`web/HANDOFF.md`), the documents and test fixtures taken from the Apple app, and later the web app itself. | Being built in a Replit workspace. No app code yet. |
+| `web/` | **SessionVault for the web** captures public AI conversations and exports complete transcripts, code and context packs. | The browser build uses IndexedDB. The account build uses Node and PostgreSQL. See [web setup](web/SECURE-VAULT.md). |
 | `reference/session-capture-ios/` | **Session Capture**, a parallel iOS-only attempt written on 2026-08-05 without a Swift toolchain, with its planning documents. | Donor code only. It compiles (checked for the iOS Simulator) but has never been run or tested. Its documents are historical. |
 
 `.replit` at the top level configures the Replit workspace (a sign-in workflow for the puller). It is used only on Replit.
@@ -33,7 +33,23 @@ cd Pull-AI-Context-Sessions
   git config user.email "ID+username@users.noreply.github.com"
   ```
 
-## Build the app (Mac only)
+## Use SessionVault in a browser
+
+Open [SessionVault](https://sessionvault-continuity.tinytortoise32.chatgpt.site), paste a public conversation link, and choose **Capture conversation**. Open the saved transcript to copy it, download Markdown, find quoted requirements or discuss the conversation with another model. Captures are stored in this browser profile. Use **Export vault** to keep a backup or move to another device.
+
+The published app fetches supported public shares on demand. Some providers only expose turns in the visitor’s browser. If a share cannot be read, the app offers file import and the downloadable SessionVault Capture extension for desktop Chrome and Edge.
+
+With Node 24 or later, build the browser app and its stateless capture Worker from the repository root.
+
+```bash
+cd web
+npm ci
+npm run build:public
+```
+
+The Worker entry is `web/dist/server/index.js` and serves both the UI and the capture endpoint. The separate authenticated Node deployment builds with `npm run build`; see [the secure vault deployment guide](web/SECURE-VAULT.md).
+
+## Build the Apple app (Mac only)
 
 So far the app has been built only with Xcode 27 beta; the project format needs Xcode 16 or newer. One target builds for macOS 14+ and iOS 17+. Open `apple/SessionVault.xcodeproj` in Xcode and press Run, or use Terminal:
 

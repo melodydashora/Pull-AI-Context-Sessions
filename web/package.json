@@ -15,18 +15,23 @@
   "scripts": {
     "dev": "node server/src/dev.ts",
     "build": "npm run build --workspace @sessionvault/app",
+    "build:browser": "npm run build --workspace @sessionvault/app -- --mode browser-vault",
     "start": "node server/src/main.ts",
+    "prepare:publish": "npm run check && npm run build && node scripts/check-publishing.ts",
+    "db:development": "VAULT_DEV_SCHEMA=1 node server/src/secure-admin.ts schema",
     "test": "vitest run",
     "typecheck": "tsc -p core && tsc -p server && tsc -p app",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "check": "npm run lint && npm run typecheck && npm run test"
+    "check": "npm run lint && npm run typecheck && npm run test",
+    "build:public": "npm run build:browser && node scripts/build-public-site.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
     "@types/node": "^24.0.0",
     "ajv": "8.20.0",
     "fast-check": "4.10.3",
+    "fflate": "^0.8.3",
     "typescript": "6.0.3",
     "vitest": "5.1.1"
   }

@@ -1,0 +1,47 @@
+/* Secure screens extend the existing SessionVault tokens, not a second design system. */
+.secure-entry {
+  min-height: 100dvh;
+  max-width: 42rem;
+  margin-inline: auto;
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.secure-entry form,
+.secure-stack {
+  display: grid;
+  gap: var(--space-3);
+}
+.secure-entry h1 {
+  font-size: var(--text-title);
+}
+.secure-terms {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-sans);
+  font-size: var(--text-callout);
+}
+.secure-jobs {
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-3);
+}
+.secure-jobs li {
+  border-block-start: 1px solid var(--color-separator);
+  padding-block: var(--space-3);
+}
+.secure-output {
+  margin-block: var(--space-4);
+  display: grid;
+  gap: var(--space-3);
+}
+.secure-loading {
+  opacity: 0.65;
+}
+.secure-stack summary {
+  cursor: pointer;
+  color: var(--color-accent);
+  padding-block: var(--space-2);
+}

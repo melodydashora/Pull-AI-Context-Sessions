@@ -3,7 +3,15 @@
 // the display rules, text is always a text node, and a link exists only for an address that
 // starts with http, https or mailto. Nothing named by a transcript is ever fetched.
 
-import { isAttachmentSegment, isTextSegment, messageSegments, type VaultMessage } from "@sessionvault/core";
+import {
+  isTextSegment,
+  messageRecordMarkdown,
+  messageSegments,
+  recordSegmentMarkdown,
+  transcriptSegmentMarkdown,
+  type VaultMessage,
+  type VaultSession,
+} from "@sessionvault/core";
 import { type InlineNode, parseInline, type RenderBlock, renderBlocks } from "@sessionvault/core/display";
 import { memo, type ReactNode, useMemo } from "react";
 import { isUserRole, roleName } from "../format.ts";
@@ -122,18 +130,33 @@ export const TextBlocks = memo(function TextBlocks({
  */
 export const MessageBubble = memo(function MessageBubble({
   message,
+  attachments,
+  records = true,
   onCopyFailed,
 }: {
   message: VaultMessage;
+  attachments?: VaultSession["attachments"];
+  records?: boolean;
   onCopyFailed: () => void;
 }) {
   const segments = useMemo(() => messageSegments(message), [message]);
+  const cleanParts = useMemo(
+    () => (records ? [] : segments.map((part) => transcriptSegmentMarkdown(part, attachments))),
+    [segments, records, attachments],
+  );
+  if (!records && !cleanParts.some(Boolean)) return null;
   return (
-    <article className={isUserRole(message.role) ? "bubble bubble--user" : "bubble"}>
+    <article
+      id={`message-${message.id}`}
+      tabIndex={-1}
+      className={isUserRole(message.role) ? "bubble bubble--user" : "bubble"}
+    >
       <header className="bubble__header">
-        <span className="bubble__role">{roleName(message.role)}</span>
+        <span className="bubble__role">
+          {!records && message.role === "tool" ? "Tool" : roleName(message.role)}
+        </span>
         <CopyButton
-          getText={() => message.text}
+          getText={() => (records ? messageRecordMarkdown(message) : cleanParts.filter(Boolean).join("\n\n"))}
           label="Copy"
           copiedLabel="Copied"
           accessibleName="Copy message"
@@ -142,17 +165,54 @@ export const MessageBubble = memo(function MessageBubble({
           onFailed={onCopyFailed}
         />
       </header>
+      {records && segments.some((segment) => segment.type === "source_record") ? (
+        <p>
+          <small>Copy includes source metadata.</small>
+        </p>
+      ) : null}
       {segments.map((segment, index) => {
         const key = `${index}`;
         if (isTextSegment(segment)) {
           return <TextBlocks key={key} text={segment.text} onCopyFailed={onCopyFailed} />;
         }
-        return (
-          <p key={key} className="bubble__unsupported">
-            {isAttachmentSegment(segment)
-              ? "Attachment (not shown in this version)"
-              : `Unsupported content (${segment.type})`}
-          </p>
+        if (segment.type === "code" && typeof segment.text === "string") {
+          const metadata = Object.fromEntries(Object.entries(segment).filter(([name]) => name !== "text"));
+          return (
+            <div key={key}>
+              <CodeBlock
+                block={{
+                  type: "code",
+                  code: segment.text,
+                  language: typeof segment.language === "string" ? segment.language : null,
+                }}
+                onCopyFailed={onCopyFailed}
+              />
+              {records && (
+                <details>
+                  <summary>Code metadata</summary>
+                  <CodeBlock
+                    block={{ type: "code", code: JSON.stringify(metadata, null, 2), language: "json" }}
+                    onCopyFailed={onCopyFailed}
+                  />
+                </details>
+              )}
+            </div>
+          );
+        }
+        if (!records) {
+          const text = cleanParts[index];
+          return text ? <TextBlocks key={key} text={text} onCopyFailed={onCopyFailed} /> : null;
+        }
+        const record = (
+          <TextBlocks key={key} text={recordSegmentMarkdown(segment)} onCopyFailed={onCopyFailed} />
+        );
+        return segment.type === "source_record" ? (
+          <details key={key}>
+            <summary>Source record</summary>
+            {record}
+          </details>
+        ) : (
+          <div key={key}>{record}</div>
         );
       })}
     </article>

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SessionVault Capture</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main>
+    <h1>Capture conversation</h1>
+    <p id="status" role="status">Open a public ChatGPT, Claude or Gemini share page, then capture its visible turns.</p>
+    <p id="details" hidden></p>
+    <button id="capture" type="button">Read open conversation</button>
+    <button id="download" type="button" hidden>Download session JSON</button>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

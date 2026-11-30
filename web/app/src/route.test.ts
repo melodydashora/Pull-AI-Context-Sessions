@@ -40,3 +40,14 @@ it("writes an address that it reads back", () => {
   expect(pathOf({ name: "list" })).toBe("/sessions");
   expect(parseLocation(pathOf({ name: "detail", id: ID }), null).screen).toEqual({ name: "detail", id: ID });
 });
+
+it("preserves the table and a source turn across navigation and import", () => {
+  const source = { name: "detail", id: ID, messageId: "0f8fad5b-d9cb-469f-a165-70867728950f" } as const;
+  const table = { name: "continuity" } as const;
+  for (const screen of [source, table]) {
+    const path = pathOf(screen);
+    expect(parseLocation(path, null)).toEqual({ screen, importOpen: false });
+    expect(parseLocation("/import", { under: path })).toEqual({ screen, importOpen: true });
+  }
+  expect(parseLocation(`/sessions/${ID}/messages/unknown`, null).screen.name).toBe("list");
+});

@@ -10,6 +10,7 @@ import { createServer, type IncomingMessage, type RequestListener, ServerRespons
 import { isIP } from "node:net";
 import { extname, resolve, sep } from "node:path";
 import { describeBuild } from "@sessionvault/core";
+import type { CaptureService } from "./capture.ts";
 
 /** The content security policy, exactly as docs/web-platform.md 11.4 writes it. */
 export const CONTENT_SECURITY_POLICY =
@@ -68,6 +69,7 @@ export interface Pages {
 }
 
 export interface AppOptions {
+  readonly secure?: CaptureService;
   /** Package version, shown by /api/version. */
   readonly version: string;
   /** Build id (a short commit id, or "dev"). */
@@ -78,9 +80,12 @@ export interface AppOptions {
    * A request under any other name is refused, as Vite refuses it for its own paths.
    */
   readonly allowedHosts?: readonly string[];
+  readonly capture?: CaptureService;
 }
 
 export interface ServerOptions {
+  readonly secure?: CaptureService;
+  readonly capture?: CaptureService;
   /** Folder holding the built browser app (index.html and its assets). */
   readonly staticDir: string;
   /** Package version, shown by /api/version. */
@@ -262,6 +267,45 @@ async function respond(
     sendError(res, { status: 403, code: "host_not_allowed", message }, api, head);
     return;
   }
+  if (pathname.startsWith("/api/secure/") || pathname.startsWith("/api/auth/")) {
+    if (options.secure) await options.secure.handle(req, res, pathname);
+    else if (pathname === "/api/secure/config" && req.method === "GET")
+      sendJson(res, 200, { configured: false }, false);
+    else
+      sendError(
+        res,
+        { status: 503, code: "secure_unavailable", message: "Secure storage is not configured." },
+        true,
+        head,
+      );
+    return;
+  }
+  if (pathname === "/api/captures" || pathname.startsWith("/api/captures/")) {
+    if (options.secure) {
+      sendError(
+        res,
+        { status: 410, code: "use_secure_jobs", message: "Sign in and use secure capture jobs." },
+        true,
+        head,
+      );
+      return;
+    }
+    if (options.capture) await options.capture.handle(req, res, pathname);
+    else if (pathname === "/api/captures/config" && req.method === "GET")
+      sendJson(res, 200, { enabled: false }, false);
+    else
+      sendError(
+        res,
+        {
+          status: 503,
+          code: "capture_unavailable",
+          message: "Public-link capture is not configured on this installation.",
+        },
+        true,
+        head,
+      );
+    return;
+  }
   if (req.method !== "GET" && !head) {
     const message = "Method not allowed.";
     sendError(
@@ -394,7 +438,11 @@ export function createApp(options: ServerOptions): AppServer {
       version: options.version,
       build: options.build,
       pages: staticPages(options.staticDir),
+      ...(options.capture ? { capture: options.capture } : {}),
+      ...(options.secure ? { secure: options.secure } : {}),
     }),
   );
+  server.on("close", () => options.capture?.close());
+  server.on("close", () => options.secure?.close());
   return server;
 }

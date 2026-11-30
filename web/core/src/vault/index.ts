@@ -65,6 +65,12 @@ export {
   sortProjects,
 } from "./projects.ts";
 export {
+  messageRecordMarkdown,
+  recordSegmentMarkdown,
+  sessionTranscriptMarkdown,
+  transcriptSegmentMarkdown,
+} from "./record-format.ts";
+export {
   buildSearchText,
   matchesSearch,
   normalizeForSearch,

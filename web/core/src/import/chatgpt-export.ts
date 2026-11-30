@@ -3,7 +3,7 @@
 
 import { readMappingKeyOrders } from "./json-key-order.ts";
 import { normaliseText, trimFull } from "./text.ts";
-import type { JsonObject, ParsedMessage, ParsedSession, Role } from "./types.ts";
+import type { FileOptions, JsonObject, ParsedMessage, ParsedSession, Role } from "./types.ts";
 
 /** True for a JSON object: not null, not an array. */
 export function isJsonObject(value: unknown): value is JsonObject {
@@ -133,6 +133,140 @@ function messageOf(mappingNode: JsonObject): ParsedMessage | null {
   return role === "system" ? null : { role, text };
 }
 
+interface MappingRecord {
+  readonly key: string;
+  readonly value: unknown;
+}
+
+/** Record mode retains even a structural or unsupported node on the selected branch. */
+function recordsEndingAt(mapping: JsonObject, currentNode: string): MappingRecord[] {
+  const records: MappingRecord[] = [];
+  const visited = new Set<string>();
+  let cursor: unknown = currentNode;
+  while (typeof cursor === "string" && !visited.has(cursor) && Object.hasOwn(mapping, cursor)) {
+    visited.add(cursor);
+    const value = member(mapping, cursor);
+    records.push({ key: cursor, value });
+    cursor = isJsonObject(value) ? member(value, "parent") : undefined;
+  }
+  return records.reverse();
+}
+
+function recordsByTime(mapping: JsonObject, keys: readonly string[]): MappingRecord[] {
+  return keys
+    .map((key, position) => {
+      const value = member(mapping, key);
+      return { key, value, position, time: isJsonObject(value) ? messageTime(value) : 0 };
+    })
+    .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : a.position - b.position));
+}
+
+/**
+ * A decoded JSON record, not the file's original bytes. Escaping the value protects its code,
+ * control characters and source keys from the interchange reader's string-normalisation rules.
+ * No source-controlled property is assigned onto another object's prototype.
+ */
+function recordJson(value: unknown): string {
+  type Work =
+    | { kind: "value"; value: unknown }
+    | { kind: "text"; text: string }
+    | { kind: "leave"; value: object };
+  const work: Work[] = [{ kind: "value", value }];
+  const pieces: string[] = [];
+  const ancestors = new Set<object>();
+  // File JSON can be deeper than JSON.stringify's call stack. Walk it iteratively; never run
+  // source toJSON methods or assign source properties onto a destination object.
+  while (work.length > 0) {
+    const item = work.pop();
+    if (item === undefined) break;
+    if (item.kind === "text") {
+      pieces.push(item.text);
+      continue;
+    }
+    if (item.kind === "leave") {
+      ancestors.delete(item.value);
+      continue;
+    }
+    const current = item.value;
+    if (
+      current === null ||
+      typeof current === "string" ||
+      typeof current === "boolean" ||
+      (typeof current === "number" && Number.isFinite(current))
+    ) {
+      pieces.push(JSON.stringify(current));
+    } else if (typeof current === "number") {
+      pieces.push(JSON.stringify({ x_unsupported_decoded_number: String(current) }));
+    } else if (typeof current !== "object") {
+      pieces.push(JSON.stringify({ x_unsupported_decoded_value: typeof current }));
+    } else if (ancestors.has(current)) {
+      // Parsed file JSON cannot be cyclic. Make unsupported direct-caller input explicit.
+      pieces.push('{"x_unsupported_decoded_value":"cycle"}');
+    } else {
+      ancestors.add(current);
+      const array = Array.isArray(current);
+      const entries = array ? current.map((v, i) => [String(i), v] as const) : Object.entries(current);
+      pieces.push(array ? "[" : "{");
+      work.push({ kind: "leave", value: current }, { kind: "text", text: array ? "]" : "}" });
+      for (let index = entries.length - 1; index >= 0; index--) {
+        const entry = entries[index];
+        if (entry === undefined) continue;
+        if (index < entries.length - 1) work.push({ kind: "text", text: "," });
+        work.push({ kind: "value", value: entry[1] });
+        if (!array) work.push({ kind: "text", text: `${JSON.stringify(entry[0])}:` });
+      }
+    }
+  }
+  return pieces.join("");
+}
+
+function recordMessageOf(record: MappingRecord, selection: string): ParsedMessage {
+  const message = isJsonObject(record.value) ? member(record.value, "message") : undefined;
+  const author = isJsonObject(message) ? member(message, "author") : undefined;
+  const authorRole = isJsonObject(author) ? member(author, "role") : undefined;
+  const role = typeof authorRole === "string" ? (ROLES.get(authorRole) ?? "unknown") : "unknown";
+  const content = isJsonObject(message) ? member(message, "content") : undefined;
+  const segments: NonNullable<ParsedMessage["segments"]>[number][] = [];
+  const readable: string[] = [];
+  if (isJsonObject(content)) {
+    const contentText = member(content, "text");
+    if (typeof contentText === "string") {
+      if (member(content, "content_type") === "code") {
+        const language = member(content, "language");
+        segments.push({
+          type: "code",
+          text: contentText,
+          ...(typeof language === "string" ? { language } : {}),
+        });
+      } else {
+        segments.push({ type: "text", text: contentText });
+      }
+      readable.push(contentText);
+    }
+    for (const part of asArray(member(content, "parts")) ?? []) {
+      if (typeof part === "string") {
+        segments.push({ type: "text", text: part });
+        readable.push(part);
+      } else {
+        segments.push({ type: "supplied_part", original_json: recordJson(part) });
+      }
+    }
+  }
+  // This is the full supplied node, not a reconstructed tool outcome or subagent transcript.
+  // It includes source message id, parent/children, author, recipient, status and unknown fields.
+  // Separate source records intentionally remain separate even when their text is identical.
+  segments.push({
+    type: "source_record",
+    provider: "chatgpt",
+    mapping_key: record.key,
+    // Keep an escaped copy too: the reader repairs NUL/lone-surrogate characters in strings.
+    mapping_key_json: recordJson(record.key),
+    selection,
+    original_json: recordJson(record.value),
+  });
+  return { role, text: readable.join("\n"), segments };
+}
+
 function titleOf(conversation: JsonObject): string {
   const title = member(conversation, "title");
   // W4: trim, then the fallback. W1 applies to every string taken out of JSON.
@@ -149,8 +283,14 @@ function titleOf(conversation: JsonObject): string {
  *
  * `jsonText`, when given, is the text `json` was parsed from. It is read only to order nodes
  * whose ids look like array indices; without it those follow the order of JSON.parse.
+ * `preserveRecords` retains the selected mapping nodes as supplied data, including non-prose
+ * content. It does not retrieve external logs or include branches outside the selection.
  */
-export function parseChatGPTExport(json: unknown, jsonText?: string): ParsedSession[] | null {
+export function parseChatGPTExport(
+  json: unknown,
+  jsonText?: string,
+  options: Pick<FileOptions, "preserveRecords"> = {},
+): ParsedSession[] | null {
   const candidates = asArray(json) ?? (isJsonObject(json) ? [json] : null);
   if (candidates === null) return null;
 
@@ -165,14 +305,20 @@ export function parseChatGPTExport(json: unknown, jsonText?: string): ParsedSess
     recognised = true;
 
     const currentNode = member(conversation, "current_node");
-    let nodes = typeof currentNode === "string" ? branchEndingAt(mapping, currentNode) : [];
-    // W4: if the walk from `current_node` collects nothing, use the time order.
-    if (nodes.length === 0) nodes = nodesByTime(mapping, keysOf(mapping, index));
-
     const messages: ParsedMessage[] = [];
-    for (const node of nodes) {
-      const message = messageOf(node);
-      if (message !== null) messages.push(message);
+    if (options.preserveRecords === true) {
+      let records = typeof currentNode === "string" ? recordsEndingAt(mapping, currentNode) : [];
+      const selection = records.length > 0 ? "current_node_branch" : "mapping_time_order_fallback";
+      if (records.length === 0) records = recordsByTime(mapping, keysOf(mapping, index));
+      for (const record of records) messages.push(recordMessageOf(record, selection));
+    } else {
+      let nodes = typeof currentNode === "string" ? branchEndingAt(mapping, currentNode) : [];
+      // W4: if the walk from `current_node` collects nothing, use the time order.
+      if (nodes.length === 0) nodes = nodesByTime(mapping, keysOf(mapping, index));
+      for (const node of nodes) {
+        const message = messageOf(node);
+        if (message !== null) messages.push(message);
+      }
     }
     // W12: a conversation without a message gives no session.
     if (messages.length === 0) continue;

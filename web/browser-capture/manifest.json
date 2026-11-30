@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "SessionVault Capture",
+  "version": "1.0.0",
+  "description": "Save the visible turns of an open public AI conversation as a SessionVault import.",
+  "permissions": ["activeTab", "scripting"],
+  "action": {
+    "default_title": "Capture public conversation",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "service.js",
+    "type": "module"
+  },
+  "host_permissions": [
+    "https://chatgpt.com/share/*",
+    "https://chat.openai.com/share/*",
+    "https://claude.ai/share/*",
+    "https://gemini.google.com/share/*",
+    "https://share.gemini.google/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://sessionvault-continuity.tinytortoise32.chatgpt.site/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_end"
+    }
+  ]
+}

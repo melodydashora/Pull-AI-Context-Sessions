@@ -1,7 +1,7 @@
 // The message view on hostile text (docs/design.md 4.7.3): whatever a transcript holds, the page
 // gets text nodes and, for http, https and mailto addresses only, links.
 
-import { textMessage } from "@sessionvault/core";
+import { segmentedMessage, textMessage } from "@sessionvault/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { MessageBubble } from "./Message.tsx";
@@ -67,4 +67,69 @@ it("carries no style attribute and no event attribute: the content security poli
   const html = draw(`**bold** *em* ~~gone~~ \`code\` https://example.com\n\n${F}js\nlet x = 1\n${F}`);
   expect(html).not.toMatch(/\sstyle=/);
   expect(html).not.toMatch(/\son[a-z]+=/);
+});
+
+it("shows recorded tool output and code as inert content, with source data separately labelled", () => {
+  const message = segmentedMessage({
+    id: "00000000-0000-4000-8000-000000000002",
+    position: 0,
+    role: "assistant",
+    segments: [
+      { type: "code", text: "\tprint('<script>no execution</script>')", language: "python" },
+      { type: "tool_result", task_id: "example-task", status: "completed", output: "EXAMPLE_TASK_OUTPUT" },
+      {
+        type: "source_record",
+        provider: "example",
+        original_json: '{"task_id":"example-task","output":"EXAMPLE_SOURCE_OUTPUT"}',
+      },
+    ],
+  });
+  const html = renderToStaticMarkup(<MessageBubble message={message} onCopyFailed={() => {}} />);
+  expect(html).toContain("EXAMPLE_TASK_OUTPUT");
+  expect(html).toContain("EXAMPLE_SOURCE_OUTPUT");
+  expect(html).toContain("<summary>Source record</summary>");
+  expect(html).toContain("<small>Copy includes source metadata.</small>");
+  expect(html).toContain("&lt;script&gt;no execution&lt;/script&gt;");
+  expect(html).not.toContain("<script>");
+  expect(html).toContain('aria-label="Copy code"');
+  expect(html).not.toContain("Unsupported content");
+  expect(draw("ordinary text")).not.toContain("Copy includes source metadata.");
+});
+
+it("exposes all code metadata as inert data without repeating the code text", () => {
+  const text = "UNIQUE_SYNTHETIC_CODE();";
+  const message = segmentedMessage({
+    id: "00000000-0000-4000-8000-000000000003",
+    position: 0,
+    role: "assistant",
+    segments: [
+      {
+        type: "code",
+        text,
+        language: "typescript",
+        filename: "src/example.ts",
+        task_id: "synthetic-task",
+        parent_id: "synthetic-parent",
+        status: "completed",
+        future_field: { detail: "<script>synthetic()</script>", count: 0 },
+      },
+    ],
+  });
+  const html = renderToStaticMarkup(<MessageBubble message={message} onCopyFailed={() => {}} />);
+  expect(html).toContain("<summary>Code metadata</summary>");
+  for (const value of [
+    "src/example.ts",
+    "synthetic-task",
+    "synthetic-parent",
+    "completed",
+    "future_field",
+    "count",
+  ]) {
+    expect(html).toContain(value);
+  }
+  expect(html).toContain("&lt;script&gt;synthetic()&lt;/script&gt;");
+  expect(html).not.toContain("<script>");
+  expect(html.split(text)).toHaveLength(2);
+  expect(html).not.toContain("&quot;text&quot;:");
+  expect(html.match(/aria-label="Copy code"/g)).toHaveLength(2);
 });

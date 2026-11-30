@@ -98,6 +98,7 @@ function build(
         id: drawId(context.newId, taken.messages),
         role: message.role,
         text: message.text,
+        ...(message.segments === undefined ? {} : { segments: message.segments }),
       })),
     };
     // G1: the form the reader produces (strings cleaned, provider and roles by G2, tags by 8.2,
@@ -128,8 +129,9 @@ function build(
  * one batch when their sessions are handed over in one call; `updated_at`, and the original date
  * of a source without one, are that same time (8.6 defines `now` by B7).
  *
- * Nothing is dropped here: the importer never returns a session without messages or a message
- * without text (W12). No attachment is made; the page snapshot of a capture is out of scope.
+ * Nothing is dropped here: the importer never returns a session without messages (W12).
+ * Opt-in record imports can carry structured content instead of prose. No attachment is made;
+ * a supplied attachment reference does not fetch its bytes.
  *
  * Throws a RangeError when `now` is not a date a session can hold, or when a parser result holds
  * a value the reader refuses (G2: a provider or a role of more than 200 characters, which no

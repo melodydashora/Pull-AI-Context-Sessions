@@ -126,6 +126,7 @@ describe("the sources of the interchange module", () => {
       "bundle.ts",
       "check.ts",
       "compose.ts",
+      "continuity.ts",
       "export.ts",
       "filename.ts",
       "import.ts",

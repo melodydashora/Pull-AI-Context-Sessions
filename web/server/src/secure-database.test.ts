@@ -1,13 +1,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { TERMS_VERSION } from "../../core/src/terms-version.ts";
 import { createApp } from "./app.ts";
+import { publicCaptureRunner } from "./capture.ts";
 import { configuredSecure } from "./secure.ts";
 import { listen } from "./start.ts";
 
@@ -128,7 +129,19 @@ it.skipIf(!canStartPostgres)(
         expect(acceptance.termsAcceptedVersion).toBe(TERMS_VERSION);
         expect(acceptance.termsAcceptedAt).toEqual(await usedAt(inviteCode));
         expect(acceptance.termsAcceptedAt).toBeInstanceOf(Date);
-        const cookie = signup.headers
+        const headers = {
+          "Content-Type": "application/json",
+          Origin: env.VAULT_ORIGIN,
+          "X-SessionVault-Request": "1",
+        };
+        const login = await fetch(`${origin}/api/auth/sign-in/email`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ email: signupBody.email, password: signupBody.password }),
+        });
+        expect(login.status).toBe(200);
+        const { user } = (await login.json()) as { user: { id: string } };
+        const cookie = login.headers
           .getSetCookie()
           .map((value) => value.split(";")[0])
           .join("; ");
@@ -137,6 +150,51 @@ it.skipIf(!canStartPostgres)(
           const response = await fetch(`${origin}/api/secure/vault`, { headers: { Cookie: cookie } });
           expect(response.status).toBe(200);
           expect(await response.json()).toMatchObject({ revision: 0, document: { sessions: [] } });
+        }
+        const captureUrl = "https://chatgpt.com/share/synthetic-example";
+        const runner = vi.spyOn(publicCaptureRunner, "run").mockResolvedValue({
+          source_url: captureUrl,
+          provider: "chatgpt",
+          title: "Synthetic saved chat",
+          turns: [{ id: "1", role: "user", segments: [{ type: "text", text: "Synthetic message" }] }],
+          source_records: [],
+          partial: false,
+          warnings: [],
+        });
+        try {
+          const createJob = (userId?: string) =>
+            fetch(`${origin}/api/secure/jobs`, {
+              method: "POST",
+              headers: { ...headers, Cookie: cookie },
+              body: JSON.stringify({ type: "capture", id: randomUUID(), url: captureUrl, userId }),
+            });
+          for (const expectedOwner of [undefined, "historical"]) {
+            const rejected = await createJob(expectedOwner);
+            expect(rejected.status).toBe(409);
+            expect(await rejected.json()).toMatchObject({ error: { code: "account_mismatch" } });
+          }
+          expect((await audit.query("SELECT id FROM sv_jobs")).rowCount).toBe(0);
+          expect(runner).toHaveBeenCalledTimes(0);
+          expect((await createJob(user.id)).status).toBe(202);
+          const saved = async () => {
+            const response = await fetch(`${origin}/api/secure/vault`, { headers: { Cookie: cookie } });
+            expect(response.status).toBe(200);
+            return response.json();
+          };
+          await expect.poll(saved, { timeout: 10000 }).toMatchObject({
+            userId: user.id,
+            document: { sessions: [{ title: "Synthetic saved chat" }] },
+          });
+          expect(runner).toHaveBeenCalledTimes(1);
+          await audit.query("UPDATE sv_jobs SET expires_at=now()-interval '1 minute'");
+          await expect
+            .poll(async () => (await audit.query("SELECT id FROM sv_jobs")).rowCount, { timeout: 10000 })
+            .toBe(0);
+          expect(await saved()).toMatchObject({
+            document: { sessions: [{ title: "Synthetic saved chat" }] },
+          });
+        } finally {
+          runner.mockRestore();
         }
         await audit.query('TRUNCATE "rateLimit"');
         const anotherInvite = join(directory, "second-invite");

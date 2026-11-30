@@ -77,7 +77,7 @@ export function useSecureJobs(userId: string, onReady: () => Promise<void>) {
     const key = JSON.stringify(job);
     const id = submissions.current.get(key) ?? crypto.randomUUID();
     submissions.current.set(key, id);
-    await run(() => ownerRequest(userId, "/api/secure/jobs", { ...job, id }));
+    await run(() => ownerRequest(userId, "/api/secure/jobs", { ...job, id, userId }));
     submissions.current.delete(key);
   };
   const action = async (id: string, kind: "retry" | "cancel") => {

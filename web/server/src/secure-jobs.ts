@@ -21,6 +21,7 @@ export class SecureJobs {
     this.timer.unref();
   }
   async create(owner: string, input: any) {
+    if (input.userId !== owner) throw new SecureError("account_mismatch", 409);
     if (typeof input.id !== "string" || !UUID.test(input.id)) throw new SecureError("invalid_job");
     let payload: Record<string, string>;
     if (input.type === "capture") {
